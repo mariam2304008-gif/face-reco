@@ -1,8 +1,41 @@
-// CampusLens student pages use small demo arrays and localStorage instead of a backend.
+// Student history, alerts and correction requests use the PHP API. Other shared
+// dashboard and attendance modules retain their existing demo behavior.
 (function () {
     'use strict';
 
     var pageName = document.body.getAttribute('data-page');
+    var studentApi = '../api/student.php';
+    var csrfToken = '';
+
+    function api(action, options) {
+        options = options || {};
+        var headers = Object.assign({ 'Accept': 'application/json' }, options.headers || {});
+        if (options.body) headers['Content-Type'] = 'application/json';
+        if (options.method && options.method !== 'GET' && csrfToken) headers['X-CSRF-Token'] = csrfToken;
+        return fetch(studentApi + '?action=' + encodeURIComponent(action), {
+            method: options.method || 'GET', credentials: 'same-origin', headers: headers,
+            body: options.body ? JSON.stringify(options.body) : undefined
+        }).then(function (response) {
+            return response.json().catch(function () { return {}; }).then(function (payload) {
+                if (!response.ok || !payload.success) {
+                    var error = new Error(payload.error && payload.error.message || (response.status === 401 ? 'Please sign in to continue.' : 'Could not load data.'));
+                    error.status = response.status; error.field = payload.error && payload.error.field; throw error;
+                }
+                return payload.data || {};
+            });
+        });
+    }
+
+    function pageMessage(target, message, kind) {
+        if (!target) return;
+        target.hidden = false;
+        target.dataset.state = kind || 'error';
+        target.textContent = message;
+    }
+
+    function loadStudentApi() {
+        return api('bootstrap').then(function (data) { csrfToken = data.csrfToken; return data; });
+    }
     var alertsStorageKey = 'campusLensDemoAlerts';
     var requestsStorageKey = 'campusLensDemoRequests';
 
@@ -159,10 +192,11 @@
         sideNav.scrollLeft = activeNavLink.offsetLeft - sideNav.offsetLeft - (sideNav.clientWidth - activeNavLink.offsetWidth) / 2;
     }
 
-    var savedAlerts = readSavedList(alertsStorageKey, null);
-    var savedUnreadCount = savedAlerts
+    var studentDataPage = ['history', 'alerts', 'corrections'].indexOf(pageName) !== -1;
+    var savedAlerts = studentDataPage ? null : readSavedList(alertsStorageKey, null);
+    var savedUnreadCount = studentDataPage ? 0 : (savedAlerts
         ? savedAlerts.filter(function (alert) { return alert.unread; }).length
-        : 3;
+        : 3);
     updateUnreadBadges(savedUnreadCount);
 
     
@@ -181,6 +215,16 @@
         var resultCount = document.getElementById('historyResultCount');
 
         function renderHistory() {
+            var presentCount = historyRecords.filter(function (record) { return record.status === 'present'; }).length;
+            var lateCount = historyRecords.filter(function (record) { return record.status === 'late'; }).length;
+            var absentCount = historyRecords.filter(function (record) { return record.status === 'absent'; }).length;
+            var attendanceRate = historyRecords.length ? Math.round((presentCount + lateCount) * 100 / historyRecords.length) : 0;
+            document.getElementById('historyPresent').innerHTML = presentCount + '<span class="summary-total">/' + historyRecords.length + '</span>';
+            document.getElementById('historyLate').textContent = String(lateCount).padStart(2, '0');
+            document.getElementById('historyAbsent').textContent = String(absentCount).padStart(2, '0');
+            document.getElementById('historyRate').innerHTML = attendanceRate + '<span class="value-percent">%</span>';
+            document.getElementById('historyRateBar').style.width = attendanceRate + '%';
+            document.getElementById('historySessionCount').textContent = historyRecords.length + ' sessions';
             var searchText = searchInput.value.trim().toLowerCase();
             var selectedStatus = statusFilter.value;
             var numberOfDays = dateFilter.value === 'all' ? 0 : Number(dateFilter.value);
@@ -226,11 +270,27 @@
         statusFilter.addEventListener('change', renderHistory);
         document.getElementById('clearHistoryFilters').addEventListener('click', clearHistoryFilters);
         document.getElementById('emptyClearFilters').addEventListener('click', clearHistoryFilters);
-        renderHistory();
+        var historyStatus = document.getElementById('historyApiStatus');
+        pageMessage(historyStatus, 'Loading attendance history…', 'loading');
+        loadStudentApi().then(function () { return api('history'); }).then(function (data) {
+            historyRecords = data.records || [];
+            historyStatus.hidden = true;
+            renderHistory();
+        }).catch(function (error) {
+            pageMessage(historyStatus, error.message, 'error');
+            rowsElement.innerHTML = '';
+            document.getElementById('historyPresent').textContent = '—';
+            document.getElementById('historyLate').textContent = '—';
+            document.getElementById('historyAbsent').textContent = '—';
+            document.getElementById('historyRate').innerHTML = '—<span class="value-percent">%</span>';
+            document.getElementById('historySessionCount').textContent = '— sessions';
+            emptyElement.hidden = false;
+            resultCount.textContent = 'Attendance history could not be loaded';
+        });
     }
 
     if (pageName === 'alerts') {
-        var alerts = readSavedList(alertsStorageKey, defaultAlerts);
+        var alerts = [];
         var activeAlertFilter = 'all';
         var alertList = document.getElementById('notificationList');
         var alertEmpty = document.getElementById('notificationEmpty');
@@ -280,34 +340,26 @@
             var readButton = event.target.closest('[data-mark-read]');
             if (!readButton) return;
             var alertId = Number(readButton.getAttribute('data-mark-read'));
-            alerts.forEach(function (alert) {
-                if (alert.id === alertId) alert.unread = false;
+            readButton.disabled = true;
+            api('notification-read', { method: 'POST', body: { id: alertId } }).then(refreshAlerts).catch(function (error) {
+                pageMessage(alertStatus, error.message, 'error'); readButton.disabled = false;
             });
-            saveList(alertsStorageKey, alerts);
-            renderAlerts();
         });
 
         document.getElementById('markAllRead').addEventListener('click', function () {
-            alerts.forEach(function (alert) { alert.unread = false; });
-            saveList(alertsStorageKey, alerts);
-            renderAlerts();
+            api('notifications-read-all', { method: 'POST', body: {} }).then(refreshAlerts).catch(function (error) { pageMessage(alertStatus, error.message, 'error'); });
         });
-
-        renderAlerts();
+        var alertStatus = document.getElementById('alertsApiStatus');
+        function refreshAlerts() { return api('notifications').then(function (data) { alerts = data.notifications || []; alertStatus.hidden = true; renderAlerts(); }); }
+        pageMessage(alertStatus, 'Loading notifications…', 'loading');
+        loadStudentApi().then(refreshAlerts).catch(function (error) { pageMessage(alertStatus, error.message, 'error'); alerts = []; renderAlerts(); });
         
-        window.addEventListener('storage', function (event) {
-            if (event.key !== alertsStorageKey) return;
-            alerts = readSavedList(alertsStorageKey, defaultAlerts);
-            renderAlerts();
-        });
     }
 
     if (pageName === 'corrections') {
-        var requests = readSavedList(requestsStorageKey, defaultRequests);
+        var requests = [];
         function myRequests() {
-            return requests.filter(function (request) {
-                return !request.student || request.student === 'Ahmed Mohamed';
-            });
+            return requests;
         }
         var form = document.getElementById('correctionForm');
         var dateInput = document.getElementById('requestDate');
@@ -412,27 +464,32 @@
                 return;
             }
 
-            var newRequest = {
-                id: Date.now(),
-                student: 'Ahmed Mohamed',
-                submittedAt: Date.now(),
-                date: dateInput.value,
-                course: courseInput.value,
-                status: 'pending',
-                requestedStatus: selectedStatus.value.charAt(0).toUpperCase() + selectedStatus.value.slice(1),
-                reason: reasonInput.value.trim(),
-                detail: 'Submitted ' + formatLongDate(localDateValue()) + ' · Waiting for instructor review.'
-            };
-            requests.unshift(newRequest);
-            saveList(requestsStorageKey, requests);
-            renderRequests();
-            form.reset();
-            document.getElementById('reasonCount').textContent = '0';
-            feedback.textContent = 'Your request was added. You can follow its status in Your requests below.';
-            feedback.classList.add('success');
+            var submitButton = document.getElementById('submitRequest');
+            submitButton.disabled = true;
+            api('requests', { method: 'POST', body: { date: dateInput.value, courseId: courseInput.value, status: selectedStatus.value, reason: reasonInput.value.trim() } }).then(function () {
+                return api('requests');
+            }).then(function (data) {
+                requests = data.requests || []; renderRequests(); form.reset();
+                document.getElementById('reasonCount').textContent = '0';
+                feedback.textContent = 'Your request was submitted. You can follow its status in Your requests below.';
+                feedback.classList.add('success');
+            }).catch(function (error) {
+                if (error.field === 'date') setFieldError(dateInput, error.message);
+                else if (error.field === 'course') setFieldError(courseInput, error.message);
+                else if (error.field === 'reason') setFieldError(reasonInput, error.message);
+                feedback.textContent = error.message;
+            }).finally(function () { submitButton.disabled = false; });
         });
 
-        renderRequests();
+        var requestsApiStatus = document.getElementById('requestsApiStatus');
+        pageMessage(requestsApiStatus, 'Loading your requests…', 'loading');
+        loadStudentApi().then(function () { return Promise.all([api('requests'), api('courses')]); }).then(function (results) {
+            requests = results[0].requests || [];
+            var select = courseInput; select.innerHTML = '<option value="">Select a course</option>';
+            (results[1].courses || []).forEach(function (course) { var option=document.createElement('option'); option.value=course.id; option.textContent=course.name+' · '+course.code; select.appendChild(option); });
+            if (requestedCourse) Array.prototype.forEach.call(select.options, function (option) { if (option.textContent.toLowerCase().includes(requestedCourse.toLowerCase())) select.value=option.value; });
+            requestsApiStatus.hidden = true; renderRequests();
+        }).catch(function (error) { pageMessage(requestsApiStatus, error.message, 'error'); requests=[]; renderRequests(); });
     }
 
     if (pageName === 'dashboard') {

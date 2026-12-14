@@ -5,12 +5,16 @@ class Database {
     private static ?Database $instance = null;
     private PDO $conn;
 
-    private string $host = '127.0.0.1';
-    private string $db   = 'campuslens';
-    private string $user = 'root';
-    private string $pass = '';
+    private string $host;
+    private string $db;
+    private string $user;
+    private string $pass;
 
     private function __construct() {
+        $this->host = getenv('CAMPUSLENS_DB_HOST') ?: '127.0.0.1';
+        $this->db = getenv('CAMPUSLENS_DB_NAME') ?: 'campuslens';
+        $this->user = getenv('CAMPUSLENS_DB_USER') ?: 'root';
+        $this->pass = getenv('CAMPUSLENS_DB_PASS') ?: '';
         $dsn = "mysql:host={$this->host};dbname={$this->db};charset=utf8mb4";
         $options = [
             PDO::ATTR_ERRMODE            => PDO::ERRMODE_EXCEPTION,
