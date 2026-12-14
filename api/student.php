@@ -73,18 +73,18 @@ try {
     }
     if ($method==='POST' && $action==='requests') {
         $in=json_decode(file_get_contents('php://input'),true) ?: [];
-        $date=(string)($in['date']??''); $courseId=(string)($in['courseId']??''); $status=strtolower((string)($in['status']??'')); $reason=trim((string)($in['reason']??''));
+        $date=(string)($in['date']??''); $courseId=(string)($in['courseId']??''); $status=(string)($in['status']??''); $reason=trim((string)($in['reason']??''));
         $parsed=DateTime::createFromFormat('!Y-m-d',$date); $today=(string)$db->query('SELECT CURRENT_DATE')->fetchColumn();
         if (!$parsed || $parsed->format('Y-m-d')!==$date || $date>$today) respond(422,['success'=>false,'error'=>['field'=>'date','message'=>'Choose a valid past class date']]);
         if (!ctype_digit($courseId)) respond(422,['success'=>false,'error'=>['field'=>'course','message'=>'Choose a valid course']]);
-        if (!in_array($status,['present','late'],true)) respond(422,['success'=>false,'error'=>['field'=>'status','message'=>'Choose Present or Late']]);
+        if (!in_array($status,['Present','Late'],true)) respond(422,['success'=>false,'error'=>['field'=>'status','message'=>'Choose Present or Late']]);
         if (mb_strlen($reason)<12 || mb_strlen($reason)>400) respond(422,['success'=>false,'error'=>['field'=>'reason','message'=>'Reason must be between 12 and 400 characters']]);
         $q=$db->prepare('SELECT id FROM attendance WHERE student_id=? AND course_id=? AND session_date=? LIMIT 1'); $q->execute([(int)$studentId,(int)$courseId,$date]);
         if (!$q->fetch()) respond(422,['success'=>false,'error'=>['field'=>'course','message'=>'No attendance session exists for this course and date']]);
         $q=$db->prepare("SELECT id FROM correction_requests WHERE student_id=? AND course_id=? AND session_date=? AND status='pending'"); $q->execute([(int)$studentId,(int)$courseId,$date]);
         if ($q->fetch()) respond(409,['success'=>false,'error'=>['message'=>'A pending request already exists for this class session']]);
         $q=$db->prepare("INSERT INTO correction_requests(student_id,course_id,session_date,requested_status,reason,status,submitted_at) VALUES(?,?,?,?,?,'pending',CURRENT_TIMESTAMP)");
-        try { $q->execute([(int)$studentId,(int)$courseId,$date,ucfirst($status),$reason]); }
+        try { $q->execute([(int)$studentId,(int)$courseId,$date,$status,$reason]); }
         catch (PDOException $e) { if ($e->getCode()==='23000') respond(409,['success'=>false,'error'=>['message'=>'A pending request already exists for this class session']]); throw $e; }
         $requestId=(int)$db->lastInsertId();
         $course=$db->prepare('SELECT name,code FROM courses WHERE id=?'); $course->execute([(int)$courseId]); $c=$course->fetch();
