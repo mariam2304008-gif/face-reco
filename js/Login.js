@@ -1,16 +1,13 @@
-const studentBtn = document.getElementById('studentBtn');
-const facultyBtn = document.getElementById('facultyBtn');
-const emailLabel = document.getElementById('emailLabel');
 const usernameInput = document.getElementById('username');
 const passwordInput = document.getElementById('password');
 const togglePasswordBtn = document.getElementById('togglePassword');
 const loginForm = document.getElementById('loginForm');
+const submitBtn = document.getElementById('submitBtn');
 
 const usernameWrapper = document.getElementById('usernameWrapper');
 const passwordWrapper = document.getElementById('passwordWrapper');
 const usernameError = document.getElementById('usernameError');
 const passwordError = document.getElementById('passwordError');
-
 
 function showError(inputWrapper, errorElement, message) {
     inputWrapper.classList.add('input-error');
@@ -18,50 +15,20 @@ function showError(inputWrapper, errorElement, message) {
     errorElement.style.display = 'block';
 }
 
-
 function clearError(inputWrapper, errorElement) {
     inputWrapper.classList.remove('input-error');
     errorElement.textContent = '';
     errorElement.style.display = 'none';
 }
 
-
 usernameInput.addEventListener('input', () => clearError(usernameWrapper, usernameError));
 passwordInput.addEventListener('input', () => clearError(passwordWrapper, passwordError));
 
-
-studentBtn.addEventListener('click', () => {
-    studentBtn.classList.add('active');
-    facultyBtn.classList.remove('active');
-
-    emailLabel.textContent = 'Student Email';
-    usernameInput.placeholder = 'student@university.edu';
-    clearError(usernameWrapper, usernameError);
-});
-
-
-facultyBtn.addEventListener('click', () => {
-    facultyBtn.classList.add('active');
-    studentBtn.classList.remove('active');
-
-    emailLabel.textContent = 'Admin Email';
-    usernameInput.placeholder = 'admin@university.edu';
-    clearError(usernameWrapper, usernameError);
-});
-
-
 togglePasswordBtn.addEventListener('click', () => {
     const isHidden = passwordInput.getAttribute('type') === 'password';
-
-    if (isHidden) {
-        passwordInput.setAttribute('type', 'text');
-        togglePasswordBtn.classList.add('show-password');
-    } else {
-        passwordInput.setAttribute('type', 'password');
-        togglePasswordBtn.classList.remove('show-password');
-    }
+    passwordInput.setAttribute('type', isHidden ? 'text' : 'password');
+    togglePasswordBtn.classList.toggle('show-password', isHidden);
 });
-
 
 function validatePassword(v) {
     if (v.length < 8) return 'Password must be at least 8 characters.';
@@ -69,28 +36,24 @@ function validatePassword(v) {
     return '';
 }
 
-loginForm.addEventListener('submit', (e) => {
+loginForm.addEventListener('submit', async (e) => {
     e.preventDefault();
 
     let isValid = true;
-    const emailValue = usernameInput.value.trim();
+    const emailValue = usernameInput.value.trim().toLowerCase();
     const passwordValue = passwordInput.value;
-    const isAdmin = facultyBtn.classList.contains('active');
 
-
-    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-
+   const miuEmailRegex = /^[a-zA-Z]+[a-zA-Z0-9._-]*@miuegypt\.edu\.eg$/;
 
     if (!emailValue) {
-        showError(usernameWrapper, usernameError, 'Please enter your email address.');
+        showError(usernameWrapper, usernameError, 'Please enter your MIU email.');
         isValid = false;
-    } else if (!emailRegex.test(emailValue)) {
-        showError(usernameWrapper, usernameError, 'Please enter a valid email format.');
+    } else if (!miuEmailRegex.test(emailValue)) {
+        showError(usernameWrapper, usernameError, 'Invalid email format. Use organization email.');
         isValid = false;
     } else {
         clearError(usernameWrapper, usernameError);
     }
-
 
     const passwordErrorMessage = validatePassword(passwordValue);
     if (passwordErrorMessage) {
@@ -100,12 +63,37 @@ loginForm.addEventListener('submit', (e) => {
         clearError(passwordWrapper, passwordError);
     }
 
+    if (!isValid) return;
 
-    if (isValid) {
-        if (isAdmin) {
-            window.location.href = "AdminDash.html";
-        } else {
-            window.location.href = "Userdash.html";
+    submitBtn.disabled = true;
+
+    try {
+        const response = await fetch('../api/auth.php', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                action: 'login',
+                email: emailValue,
+                password: passwordValue
+            })
+        });
+
+        const data = await response.json();
+
+        if (!data.success) {
+            if (data.message && data.message.toLowerCase().includes('password')) {
+                showError(passwordWrapper, passwordError, data.message);
+            } else {
+                showError(usernameWrapper, usernameError, data.message || 'Login failed.');
+            }
+            submitBtn.disabled = false;
+            return;
         }
+
+        localStorage.setItem('campusLensCurrentUser', JSON.stringify(data.user));
+        window.location.href = data.redirect;
+    } catch (error) {
+        showError(usernameWrapper, usernameError, 'Server connection error. Make sure XAMPP Apache is running.');
+        submitBtn.disabled = false;
     }
 });
