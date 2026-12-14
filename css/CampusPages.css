@@ -528,3 +528,7 @@
     .request-status, .request-details { grid-column: 1; grid-row: auto; justify-self: start; }
     .request-details { justify-self: start; }
 }
+.api-status { margin: 12px 20px; padding: 11px 14px; border-radius: 10px; color: #8b3030; background: #fff1f0; font-size: 13px; }
+.api-status[data-state="loading"] { color: #53627a; background: #f1f5fb; }
+.api-status[hidden] { display: none; }
+#submitRequest:disabled { opacity: .65; cursor: wait; }
