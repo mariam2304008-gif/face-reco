@@ -1,9 +1,16 @@
 const $ = id => document.getElementById(id);
 const MAX = 3;
 let stream = null, loop = null;
+let busy = false, queued = null, gen = 0;   // server-check state
 let pending = null;                 // uploaded photo waiting to be added
 let samples = [];                   // [{ img, pose }]
 let q = { face:false, light:false };
+let enrolled = false;
+
+// session-ui.js provides window.clReady (the signed-in user). It also redirects to login if logged out.
+if (window.clReady) {
+  window.clReady.then(u => { enrolled = !!u.face_enrolled; refresh(); }).catch(() => {});
+}
 
 /* ---------- Tabs ---------- */
 document.querySelectorAll('.tab').forEach(t => t.onclick = () => {
@@ -21,13 +28,13 @@ function chip(id, state, label, value){
   c.lastElementChild.textContent = label + ': ' + value;
 }
 function resetChips(){
+  gen++;   // makes late server answers get ignored
   chip('cFace','','Face detected','—'); chip('cLight','','Lighting','—'); chip('cPose','','Pose angle','—');
   q = { face:false, light:false };
   $('oval').classList.remove('good');
 }
 
-/* Look at one frame: brightness is measured for real; face + pose use
-   the browser's FaceDetector if it exists (Chrome), else a placeholder. */
+/* Lighting is measured in the browser; face + pose are checked by the Python backend. */
 async function analyse(src, w, h){
   const c = document.createElement('canvas'); c.width = 64; c.height = 48;
   const x = c.getContext('2d'); x.drawImage(src, 0, 0, 64, 48);
@@ -37,25 +44,56 @@ async function analyse(src, w, h){
   if (b < 60)       { chip('cLight','bad','Lighting','Too dark');   q.light = false; }
   else if (b > 210) { chip('cLight','warn','Lighting','Too bright'); q.light = false; }
   else              { chip('cLight','ok','Lighting','Good');         q.light = true;  }
-
-  if ('FaceDetector' in window) {
-    try {
-      const faces = await new FaceDetector({ fastMode:true, maxDetectedFaces:2 }).detect(src);
-      if (faces.length === 1) {
-        q.face = true; chip('cFace','ok','Face detected','Yes');
-        const bb = faces[0].boundingBox;
-        const centered = Math.abs((bb.x + bb.width/2)/w - .5) < .15 && Math.abs((bb.y + bb.height/2)/h - .5) < .2;
-        chip('cPose', centered ? 'ok' : 'warn', 'Pose angle', centered ? 'Centered' : 'Move to center');
-      } else {
-        q.face = false; chip('cFace','bad','Face detected', faces.length ? 'Multiple faces' : 'No'); chip('cPose','','Pose angle','—');
-      }
-    } catch(e){ placeholder(); }
-  } else placeholder();
   $('oval').classList.toggle('good', q.face && q.light);
   refresh();
+  serverCheck(src, w, h);
 }
-/* TODO: swap for real face detection (face-api.js or your backend) */
-function placeholder(){ q.face = true; chip('cFace','ok','Face detected','Yes'); chip('cPose','ok','Pose angle','Centered'); }
+
+async function serverCheck(src, w, h){
+  if (busy) { queued = [src, w, h]; return; }     // keep only the newest request
+  busy = true;
+  const my = gen;
+  try {
+    const c = document.createElement('canvas');
+    const s = Math.min(1, 480 / w);
+    c.width = Math.round(w * s); c.height = Math.round(h * s);
+    c.getContext('2d').drawImage(src, 0, 0, c.width, c.height);
+
+    const res = await fetch('../api/face_check.php', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ image: c.toDataURL('image/jpeg', .7) })
+    });
+    if (res.status === 401) { location.href = 'Login.html'; return; }
+    const d = await res.json();
+    if (my !== gen) return;                        // camera stopped / photo changed meanwhile
+    if (!d.success) throw new Error(d.message);
+
+    q.face = d.ok;
+    const faceChip = {
+      ok:       ['ok',   'Yes'],
+      none:     ['bad',  'No'],
+      multiple: ['bad',  'Multiple faces'],
+      small:    ['warn', 'Too far'],
+      blurry:   ['warn', 'Blurry']
+    }[d.face_state] || ['bad', 'No'];
+    chip('cFace', faceChip[0], 'Face detected', faceChip[1]);
+
+    if (d.face_state === 'none' || d.face_state === 'multiple') chip('cPose', '', 'Pose angle', '—');
+    else chip('cPose', d.pose_label === 'Centered' ? 'ok' : 'warn', 'Pose angle', d.pose_label);
+
+    $('oval').classList.toggle('good', q.face && q.light);
+    refresh();
+  } catch (e) {
+    if (my === gen) { q.face = false; chip('cFace', 'warn', 'Face detected', 'Server unavailable'); refresh(); }
+  } finally {
+    busy = false;
+    if (queued) {
+      const a = queued; queued = null;
+      if (!(a[0] === $('video') && !stream)) serverCheck(a[0], a[1], a[2]);
+    }
+  }
+}
 
 /* ---------- Camera ---------- */
 async function startCam(){
@@ -66,7 +104,7 @@ async function startCam(){
     $('stageMsg').hidden = true;
     $('startBtn').textContent = 'Stop camera';
     clearInterval(loop);
-    loop = setInterval(() => { const v = $('video'); if (v.videoWidth) analyse(v, v.videoWidth, v.videoHeight); }, 700);
+    loop = setInterval(() => { const v = $('video'); if (v.videoWidth) analyse(v, v.videoWidth, v.videoHeight); }, 1200);
   } catch(e) {
     $('stageMsg').innerHTML = 'Could not open the camera.<br>Allow camera access in your browser, or use “Upload photo”.';
   }
@@ -150,17 +188,41 @@ function refresh(){
   $('addUp').disabled  = !(pending && ok && !full);
   $('sampleCount').textContent = n + '/' + MAX;
   $('sampleCount').classList.toggle('full', full);
-  $('headStatus').lastElementChild.textContent = n ? n + ' of ' + MAX + ' samples captured' : 'Not enrolled yet';
+
+  const hs = $('headStatus');
+  hs.lastElementChild.textContent = n ? n + ' of ' + MAX + ' samples captured'
+                                      : (enrolled ? 'Enrolled — you can re-register' : 'Not enrolled yet');
+  hs.firstElementChild.classList.toggle('amber', !enrolled);
+  hs.firstElementChild.classList.toggle('green', enrolled);
+
   $('enrollBtn').disabled = !full;
 }
 
+/* ---------- Enroll ---------- */
 $('enrollBtn').onclick = async () => {
-  const payload = { samples: samples.map(s => s.img) };   // identity comes from the signed-in account
+  const payload = { samples: samples.map(s => s.img) };
   $('enrollBtn').disabled = true; $('enrollBtn').textContent = 'Enrolling…';
   stopCam();
-  /* TODO: send to your backend, for example:
-     await fetch('/api/enroll-face', { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(payload) }); */
-  await new Promise(r => setTimeout(r, 900));
-  $('done').hidden = false;
+  try {
+    const res = await fetch('../api/enroll_face.php', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload)
+    });
+    if (res.status === 401) { window.location.href = 'Login.html'; return; }
+    const data = await res.json();
+    if (!data.success) throw new Error(data.message);
+
+    const u = JSON.parse(localStorage.getItem('campusLensCurrentUser') || '{}');
+    u.face_enrolled = 1;
+    localStorage.setItem('campusLensCurrentUser', JSON.stringify(u));
+    enrolled = true;
+    $('done').hidden = false;
+  } catch (err) {
+    alert(err.message || 'Enrollment failed. Please try again.');
+    $('enrollBtn').textContent = 'Complete enrollment';
+    $('enrollBtn').disabled = false;
+  }
 };
+
 renderSamples(); resetChips(); refresh();

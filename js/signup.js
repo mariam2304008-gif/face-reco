@@ -25,7 +25,8 @@ const rules = {
         return '';
     },
     email: function (v) {
-        if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v.trim())) return 'Enter a valid email address.';
+        if (!/^[a-zA-Z]+[a-zA-Z0-9._-]*@miuegypt\.edu\.eg$/.test(v.trim().toLowerCase()))
+            return 'Use your university email (@miuegypt.edu.eg).';
         return '';
     },
     department: function (v) {
@@ -87,15 +88,47 @@ allInputs.forEach(function (input) {
 });
 
 
-form.addEventListener('submit', function (e) {
-    var firstBad = null;
+form.addEventListener('submit', async function (e) {
+    e.preventDefault();
 
+    var firstBad = null;
     allInputs.forEach(function (input) {
         if (!validateField(input) && !firstBad) firstBad = input;
     });
+    if (firstBad) { firstBad.focus(); return; }
 
-    if (firstBad) {
-        e.preventDefault();
-        firstBad.focus();
+    var btn = form.querySelector('.btn-primary');
+    btn.disabled = true;
+
+    try {
+        var res = await fetch('../api/signup.php', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                full_name:     document.getElementById('name').value,
+                university_id: document.getElementById('student-id').value,
+                email:         document.getElementById('email').value,
+                department:    document.getElementById('department').value,
+                password:      document.getElementById('password').value,
+                confirm:       document.getElementById('confirm').value,
+                consent:       document.getElementById('consent').checked
+            })
+        });
+        var data = await res.json();
+
+        if (!data.success) {
+            var target = document.getElementById(data.field) || document.getElementById('email');
+            showError(target, data.message || 'Sign up failed.');
+            target.focus();
+            btn.disabled = false;
+            return;
+        }
+
+        // Same storage key the login page uses
+        localStorage.setItem('campusLensCurrentUser', JSON.stringify(data.user));
+        window.location.href = data.redirect;
+    } catch (err) {
+        showError(document.getElementById('email'), 'Server connection error. Make sure XAMPP Apache is running.');
+        btn.disabled = false;
     }
 });
