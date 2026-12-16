@@ -143,7 +143,7 @@ document.addEventListener('DOMContentLoaded', () => {
     camResolution.addEventListener('change', () => updateCameraTelemetry(true));
     camFps.addEventListener('change', () => updateCameraTelemetry(true));
 
-    // 5. Real Python YuNet Deep Learning Face Detection on the live video frame
+   // 5. Real Python YuNet Deep Learning Face Detection (compatible with check_image)
     async function analyzeVideoFrame() {
         if (!cameraStream || liveWebcam.readyState < 2 || isAnalyzing) return;
 
@@ -156,16 +156,16 @@ document.addEventListener('DOMContentLoaded', () => {
         isAnalyzing = true;
         try {
             const canvas = document.createElement('canvas');
-            canvas.width = 320;
-            canvas.height = 240;
+            canvas.width = 480;
+            canvas.height = 360;
             const ctx = canvas.getContext('2d');
-            ctx.drawImage(liveWebcam, 0, 0, 320, 240);
-            const dataUrl = canvas.toDataURL('image/jpeg', 0.75);
+            ctx.drawImage(liveWebcam, 0, 0, 480, 360);
+            const dataUrl = canvas.toDataURL('image/jpeg', 0.8);
 
             const res = await fetch('../api/vision.php', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ action: 'detect', image: dataUrl })
+                body: JSON.stringify({ action: 'check', image: dataUrl })
             });
             const data = await res.json();
 
@@ -175,22 +175,30 @@ document.addEventListener('DOMContentLoaded', () => {
                 return;
             }
 
-            if (!data.face_detected) {
+            if (!data.faces_count || data.faces_count === 0) {
                 detectionLabel.textContent = 'No Face Detected';
                 hudConfidence.textContent = '0.0%';
                 detectionBox.style.borderColor = '#ef4444';
                 return;
             }
 
+            if (data.faces_count > 1) {
+                detectionLabel.textContent = `Multiple Faces (${data.faces_count})`;
+                hudConfidence.textContent = `${Number(data.confidence || 0).toFixed(1)}%`;
+                detectionBox.style.borderColor = '#f59e0b';
+                return;
+            }
+
             const score = Number(data.confidence) || 0;
             const threshold = Number(confidenceRange.value) || 85;
+            const poseNote = data.pose_label && data.pose_label !== '—' ? ` · ${data.pose_label}` : '';
             hudConfidence.textContent = `${score.toFixed(1)}%`;
 
-            if (score >= threshold) {
-                detectionLabel.textContent = `Face Verified (${data.faces_count} face)`;
+            if (score >= threshold && data.ok) {
+                detectionLabel.textContent = `Face Verified${poseNote}`;
                 detectionBox.style.borderColor = '#22c55e';
             } else {
-                detectionLabel.textContent = `Below Threshold (${threshold}%)`;
+                detectionLabel.textContent = `${data.pose_label || 'Adjust Position'} (${threshold}% req)`;
                 detectionBox.style.borderColor = '#f59e0b';
             }
         } catch (err) {

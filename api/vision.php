@@ -9,7 +9,7 @@ if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
 }
 
 $input = json_decode(file_get_contents('php://input'), true) ?? [];
-$action = $input['action'] ?? 'detect';
+$action = $input['action'] ?? 'check';
 $imageData = $input['image'] ?? '';
 
 if ($imageData === '') {
@@ -17,7 +17,6 @@ if ($imageData === '') {
     exit;
 }
 
-// Strip "data:image/jpeg;base64," header if present
 if (str_contains($imageData, ',')) {
     $imageData = explode(',', $imageData, 2)[1];
 }
@@ -37,13 +36,15 @@ $tempFile = $uploadsDir . '/frame_' . uniqid('', true) . '.jpg';
 file_put_contents($tempFile, $binary);
 
 $pythonScript = realpath(__DIR__ . '/../python/face_service.py');
-$safeMode = in_array($action, ['detect', 'embed'], true) ? $action : 'detect';
+// Map 'detect' to 'check' so both old and new callers work with face_service.py
+$safeMode = match ($action) {
+    'embed' => 'embed',
+    default => 'check',
+};
 
-// Execute Python deep learning service
 $cmd = 'python ' . escapeshellarg($pythonScript) . ' ' . escapeshellarg($safeMode) . ' ' . escapeshellarg(realpath($tempFile)) . ' 2>&1';
 $rawOutput = shell_exec($cmd);
 
-// Clean up temporary frame immediately
 if (file_exists($tempFile)) {
     unlink($tempFile);
 }
@@ -53,7 +54,6 @@ if (!$rawOutput) {
     exit;
 }
 
-// Parse the last JSON line printed by Python
 $lines = array_filter(array_map('trim', explode("\n", trim($rawOutput))));
 $lastLine = end($lines) ?: '{}';
 $decoded = json_decode($lastLine, true);
