@@ -1163,3 +1163,25 @@
         });
     }
 }());
+
+document.addEventListener('DOMContentLoaded', () => {
+  const sidebar = document.querySelector('.sidebar');
+  if (!sidebar || sidebar.querySelector('.sidebar-toggle')) return;
+
+  if (localStorage.getItem('sidebarCollapsed') === 'true') {
+    sidebar.classList.add('is-collapsed');
+  }
+
+  const btn = document.createElement('button');
+  btn.type = 'button';
+  btn.className = 'sidebar-toggle';
+  btn.setAttribute('aria-label', 'Toggle sidebar');
+  btn.textContent = '☰';
+
+  btn.addEventListener('click', () => {
+    const collapsed = sidebar.classList.toggle('is-collapsed');
+    localStorage.setItem('sidebarCollapsed', collapsed);
+  });
+
+  sidebar.prepend(btn);
+});

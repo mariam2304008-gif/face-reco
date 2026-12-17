@@ -190,3 +190,26 @@
         onChange: onChange, notifyChange: notifyChange, refreshBadges: refreshBadges, init: init
     };
 }());
+
+document.addEventListener('DOMContentLoaded', () => {
+  const sidebar = document.querySelector('.sidebar'); // match your sidebar selector
+  if (!sidebar) return;
+
+  // Restore saved state across all pages
+  if (localStorage.getItem('sidebarCollapsed') === 'true') {
+    sidebar.classList.add('is-collapsed');
+  }
+
+  const btn = document.createElement('button');
+  btn.type = 'button';
+  btn.className = 'sidebar-toggle';
+  btn.setAttribute('aria-label', 'Toggle sidebar');
+  btn.textContent = '☰';
+
+  btn.addEventListener('click', () => {
+    const collapsed = sidebar.classList.toggle('is-collapsed');
+    localStorage.setItem('sidebarCollapsed', collapsed);
+  });
+
+  sidebar.prepend(btn);
+});
