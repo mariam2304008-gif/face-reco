@@ -592,3 +592,13 @@
   margin-left: 72px !important;
   transition: margin-left 0.25s ease;
 }
+
+
+/* Error page */
+.error-wrap { display: grid; min-height: 100vh; place-items: center; padding: 24px; }
+.error-card { width: min(480px, 100%); padding: 44px 32px 36px; text-align: center; }
+.error-card .eyebrow { justify-content: center; }
+.error-code { font-family: 'JetBrains Mono', monospace; font-size: 72px; font-weight: 800; letter-spacing: -3px; line-height: 1; background: linear-gradient(115deg, #7484CC, #4B3B8F); -webkit-background-clip: text; background-clip: text; color: transparent; }
+.error-card h1 { margin: 14px 0 0; color: #171B34; font-size: 28px; font-weight: 800; letter-spacing: -.8px; }
+.error-card .page-lede { margin: 10px auto 24px; max-width: 360px; }
+.error-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; }
