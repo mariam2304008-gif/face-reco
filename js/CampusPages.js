@@ -1,11 +1,12 @@
-// Student history, alerts and correction requests use the PHP API. Other shared
-// dashboard and attendance modules retain their existing demo behavior.
+// Student pages use the PHP API: history, alerts and correction requests (api/student.php),
+// dashboard and mark attendance (api/student_today.php, with face matching through api/face_verify.php).
 (function () {
     'use strict';
 
     var pageName = document.body.getAttribute('data-page');
     var studentApi = '../api/student.php';
     var todayApi = '../api/student_today.php';   // dashboard + mark attendance
+    var faceApi = '../api/face_verify.php';      // mark attendance: camera frames vs. the student's Face ID
     var csrfToken = '';
 
     function api(action, options) {
@@ -626,6 +627,16 @@
             }
         }
 
+        // Same rule as the Attendance history page: (present + late) / all sessions.
+        function renderRate() {
+            var attended = historyRecords.filter(function (record) { return record.status !== 'absent'; }).length;
+            var rate = historyRecords.length ? Math.round(attended * 100 / historyRecords.length) : null;
+            document.getElementById('statRate').innerHTML = rate === null ? '—' : rate + '<span class="value-percent">%</span>';
+            document.getElementById('statRateTrack').style.width = (rate || 0) + '%';
+            document.getElementById('statRateFoot').textContent = rate === null ? 'No attendance recorded yet'
+                : (rate >= 85 ? 'Above' : 'Below') + ' the 85% requirement';
+        }
+
         function csvCell(value) {
             var text = String(value == null ? '' : value);
             if (/^[=+\-@\t\r]/.test(text)) text = "'" + text;   // stop spreadsheet formula injection
@@ -651,6 +662,7 @@
 
         function renderDashboard() {
             renderSchedule();
+            renderRate();
             renderRequests();
             renderAlerts();
             renderFaceStatus();
@@ -703,6 +715,8 @@
         var scanTimer = null;
         var resetTimer = null;
         var frameCanvas = document.createElement('canvas');
+        var SCAN_FRAMES = 3;            // api/face_verify.php accepts 1 to 3; liveness needs at least 2
+        var SCAN_FRAME_GAP_MS = 400;
 
         function minutesNow() { return serverMinutesNow(); }
 
@@ -842,6 +856,7 @@
         }
 
         function renderPage() {
+            document.getElementById('lateRule').textContent = 'Present if you check in within ' + lateAfterMinutes + ' minutes of the start time';
             renderClassCard();
             renderLog();
             renderHeadingStatus();
@@ -866,7 +881,7 @@
             document.getElementById('placeholderText').textContent = text;
             document.getElementById('startCameraLabel').textContent = state === 'error' ? 'Try again' : 'Start camera';
             startCameraButton.hidden = state === 'starting';
-            demoScanButton.hidden = state !== 'error';
+            demoScanButton.hidden = true;   // a demo scan has no face to check, so it can't record attendance
             setViewState(state);
         }
 
@@ -900,25 +915,25 @@
         function showCameraError(error) {
             var name = error && error.name;
             var title = 'The camera didn’t start';
-            var text = 'Try again, or continue with a demo scan.';
+            var text = 'Check your camera and try again. Your face is needed to record attendance.';
             if (name === 'NotAllowedError' || name === 'SecurityError') {
                 title = 'Camera access is blocked';
-                text = 'Allow camera access from your browser’s address bar and try again, or continue with a demo scan.';
+                text = 'Allow camera access from your browser’s address bar and try again.';
             } else if (name === 'NotFoundError' || name === 'OverconstrainedError') {
                 title = 'No camera found';
-                text = 'Connect a camera and try again, or continue with a demo scan.';
+                text = 'Connect a camera and try again.';
             } else if (name === 'NotReadableError') {
                 title = 'Your camera is busy';
-                text = 'Another app may be using the camera. Close it and try again, or continue with a demo scan.';
+                text = 'Another app may be using the camera. Close it and try again.';
             } else if (name === 'NotSupportedError') {
                 title = 'Camera not available here';
-                text = 'This browser can’t open the camera on this page. Continue with a demo scan instead.';
+                text = 'The browser only allows the camera on localhost or HTTPS pages. Open the site that way and try again.';
             }
             stopCamera();
             showPlaceholder('error', title, text);
         }
 
-        // Stand-in for face detection: a covered or pitch-dark camera fails the scan.
+        // Quick check before anything is sent: a covered or pitch-dark camera fails the scan at once.
         function frameIsTooDark() {
             if (!cameraStream || !video.videoWidth) return false;
             try {
@@ -941,6 +956,57 @@
             scanResult.innerHTML = '<div class="scan-result kind-' + escapeHTML(kind) + '">' +
                 '<span class="notification-icon kind-' + escapeHTML(kind) + '">' + alertIcon(kind) + '</span>' +
                 '<div><strong>' + escapeHTML(title) + '</strong><p>' + escapeHTML(text) + '</p></div></div>';
+        }
+
+        // Captured like Register Face (regFace.js): whole frame, mirrored like the preview, so it matches the Face ID photos.
+        function captureFrame() {
+            var scale = Math.min(1, 960 / video.videoWidth);
+            var canvas = document.createElement('canvas');
+            canvas.width = Math.round(video.videoWidth * scale);
+            canvas.height = Math.round(video.videoHeight * scale);
+            var context = canvas.getContext('2d');
+            context.translate(canvas.width, 0);
+            context.scale(-1, 1);
+            context.drawImage(video, 0, 0, canvas.width, canvas.height);
+            return canvas.toDataURL('image/jpeg', 0.9);
+        }
+
+        // A few frames a moment apart: the server's liveness check looks for small head movements between them.
+        function captureFrames() {
+            var frames = [captureFrame()];
+            var chain = Promise.resolve();
+            for (var i = 1; i < SCAN_FRAMES; i += 1) {
+                chain = chain.then(function () { return wait(SCAN_FRAME_GAP_MS); }).then(function () { frames.push(captureFrame()); });
+            }
+            return chain.then(function () { return frames; });
+        }
+
+        // The server compares the frames with this student's Face ID and the System Settings rules (api/face_verify.php).
+        // A match lets the next check-in or check-out through (api/student_today.php).
+        function verifyFace(frames) {
+            return fetch(faceApi, {
+                method: 'POST', credentials: 'same-origin',
+                headers: { 'Accept': 'application/json', 'Content-Type': 'application/json' },
+                body: JSON.stringify({ frames: frames })
+            }).then(function (response) {
+                return response.json().catch(function () { return {}; }).then(function (payload) {
+                    var message = null;
+                    if (!response.ok || !payload.success) {
+                        message = String(payload.message || 'The face check could not be completed. Try again.').replace(/^Frame \d+: /, '');
+                    } else if (!payload.verified) {
+                        if (!payload.matched) message = 'This face doesn’t match your Face ID. Make sure only you are in front of the camera.';
+                        else if (payload.liveness === 'failed') message = 'Move your head a little while the camera scans, so it can tell you’re really there.';
+                        else message = 'The camera wasn’t sure enough. Face it in good light and try again.';
+                    }
+                    if (message) {
+                        var error = new Error(message);
+                        error.status = response.status;
+                        error.faceCheck = true;
+                        throw error;
+                    }
+                    return payload;
+                });
+            });
         }
 
         // The server decides present / late using ITS clock and the late cut-off in system settings.
@@ -997,14 +1063,16 @@
 
             var cameraReady = cameraStream || demoMode ? Promise.resolve() : openCamera();
             cameraReady.then(function () {
-                setViewState('scanning', 'Looking for your face…');
+                setViewState('scanning', 'Look at the camera and move your head a little…');
                 restartProgress(40);
-                return wait(1000);
+                return wait(600);
             }).then(function () {
-                if (frameIsTooDark()) return Promise.reject('no-face');
+                if (!cameraStream || !video.videoWidth || frameIsTooDark()) return Promise.reject('no-face');
+                return captureFrames();
+            }).then(function (frames) {
                 setViewState('scanning', 'Matching with your Face ID…');
                 scanBar.style.width = '85%';
-                return wait(1100);
+                return verifyFace(frames);
             }).then(function () {
                 scanBar.style.width = '100%';
                 return mode === 'in' ? recordCheckIn(item) : recordCheckOut(item);
@@ -1019,6 +1087,10 @@
                     setViewState('failed', 'No face detected');
                     showResult('absent', 'We couldn’t see your face', 'Make sure your face is well lit and not covered, then try again.');
                     resetTimer = setTimeout(function () { setViewState('live', idleCaption()); }, 2200);
+                } else if (error && error.faceCheck) {
+                    setViewState('failed', 'Face not verified');
+                    showResult('absent', 'We couldn’t verify your face', error.message);
+                    resetTimer = setTimeout(function () { setViewState('live', idleCaption()); }, 2600);
                 } else if (error && error.status) {
                     // the server refused the check-in (class ended, already checked in, Face ID pending...)
                     setViewState('failed', 'Attendance not recorded');

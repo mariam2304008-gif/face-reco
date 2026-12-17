@@ -7,6 +7,8 @@ declare(strict_types=1);
  *   POST ?action=check-in   {code}   records attendance using the SERVER clock
  *   POST ?action=check-out  {code}
  * Same session rules as api/student.php: $_SESSION['student_id'] + X-CSRF-Token on writes.
+ * Check-in and check-out also need a face match from api/face_verify.php made in the last 2 minutes;
+ * each match records one check-in or check-out.
  */
 require_once __DIR__ . '/../config/Database.php';
 
@@ -114,6 +116,11 @@ try {
         if (!(int)$student['face_enrolled']) {
             fail(409, 'Your Face ID is pending, so check-in is turned off.');
         }
+        // set by api/face_verify.php when the camera frames matched this student's Face ID
+        $match = $_SESSION['face_verified'] ?? null;
+        if (!is_array($match) || (int)($match['user_id'] ?? 0) !== $sid || time() - (int)($match['at'] ?? 0) > 120) {
+            fail(403, 'Scan your face first. Attendance is only recorded after your face matches your Face ID.');
+        }
 
         $q = $db->prepare(
             "SELECT id, name, TIME_TO_SEC(TIMEDIFF(CURTIME(), start_time)) / 60 AS since_start,
@@ -155,6 +162,7 @@ try {
                 $status = null;
             }
             $db->commit();
+            unset($_SESSION['face_verified']);   // one face match = one check-in or check-out
         } catch (DomainException $e) {
             $db->rollBack();
             fail(409, $e->getMessage());

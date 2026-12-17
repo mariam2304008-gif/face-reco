@@ -11,6 +11,7 @@
     <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="../css/style.css">
     <link rel="stylesheet" href="../css/CampusPages.css">
+    <script src="../js/Logout.js" defer></script>
 </head>
 <body class="campus-page" data-page="dashboard">
     <div class="campus-shell">
@@ -58,19 +59,19 @@
                 </a>
             </nav>
             <div class="sidebar-bottom">
-                <div class="term-card"><div><strong>Fall semester</strong><span>2025 — 2026</span></div></div>
-                <div class="student-mini"><span class="avatar">AM</span><span><strong>Ahmed Mohamed</strong><small>Computer Science</small></span><span class="online-dot" aria-label="Online"></span></div>
+                <div class="term-card"><div><strong data-sem-name>&nbsp;</strong><span data-sem-years></span></div></div>
+                <div class="student-mini"><span class="avatar" data-user-initials></span><span><strong data-user-name></strong><small data-user-dept></small></span><span class="online-dot" aria-label="Online"></span></div>
             </div>
         </aside>
 
         <main class="main-area">
-            <header class="topbar"><div class="crumb"><span>Workspace</span><span class="crumb-slash">/</span><strong>Dashboard</strong></div><div class="top-actions"><span class="today-label" id="todayLabel">MONDAY, OCTOBER 20</span><a class="top-alert" href="Alerts.html" aria-label="Open alerts"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4"/></svg><i></i></a><span class="avatar top-avatar">AM</span></div></header>
+            <header class="topbar"><div class="crumb"><span>Workspace</span><span class="crumb-slash">/</span><strong>Dashboard</strong></div><div class="top-actions"><span class="today-label" id="todayLabel">MONDAY, OCTOBER 20</span><a class="top-alert" href="Alerts.html" aria-label="Open alerts"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4"/></svg><i></i></a><span class="avatar top-avatar" data-user-initials></span></div></header>
 
             <div class="page-content">
                 <section class="page-heading">
                     <div>
                         <div class="eyebrow"><span class="eyebrow-dot"></span>YOUR DAY AT A GLANCE</div>
-                        <h1>Welcome back, Ahmed</h1>
+                        <h1>Welcome back<span data-user-first></span></h1>
                         <p class="page-lede">Today’s classes, your attendance, and anything that needs your attention.</p>
                     </div>
                     <span class="heading-status"><span class="tiny-dot blue" id="nextClassDot"></span><span id="nextClassLabel">Today’s classes</span></span>
@@ -84,9 +85,9 @@
                     </article>
                     <article class="summary-card rate-card">
                         <div class="summary-top"><span>Attendance rate</span><span class="summary-icon icon-green">↗</span></div>
-                        <div class="summary-value">90<span class="value-percent">%</span></div>
-                        <div class="rate-track"><span></span></div>
-                        <div class="summary-foot">Above the 85% requirement</div>
+                        <div class="summary-value" id="statRate">—</div>
+                        <div class="rate-track"><span id="statRateTrack" style="width:0%"></span></div>
+                        <div class="summary-foot" id="statRateFoot">—</div>
                     </article>
                     <article class="summary-card">
                         <div class="summary-top"><span>Requests pending review</span><span class="summary-icon icon-amber">◷</span></div>
@@ -155,5 +156,6 @@
         </main>
     </div>
     <script src="../js/CampusPages.js" defer></script>
+    <script src="../js/session-ui.js" defer></script>
 </body>
 </html>

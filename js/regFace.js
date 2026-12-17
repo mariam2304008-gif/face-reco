@@ -57,7 +57,9 @@ async function serverCheck(src, w, h){
     const c = document.createElement('canvas');
     const s = Math.min(1, 480 / w);
     c.width = Math.round(w * s); c.height = Math.round(h * s);
-    c.getContext('2d').drawImage(src, 0, 0, c.width, c.height);
+    const x = c.getContext('2d');
+    if (src === $('video')) { x.translate(c.width, 0); x.scale(-1, 1); }   // same picture as the captured sample
+    x.drawImage(src, 0, 0, c.width, c.height);
 
     const res = await fetch('../api/face_check.php', {
       method: 'POST',

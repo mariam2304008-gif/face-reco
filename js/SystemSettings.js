@@ -10,6 +10,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const hudFeedTitle = document.querySelector('.hud-top span:first-child');
     const detectionLabel = document.querySelector('.detection-label');
     const detectionBox = document.querySelector('.detection-box');
+    const hudNote = document.getElementById('hudNote');
     const livenessToggle = document.getElementById('livenessToggle');
     const lateCutoff = document.getElementById('lateCutoff');
     const absentCutoff = document.getElementById('absentCutoff');
@@ -162,12 +163,15 @@ document.addEventListener('DOMContentLoaded', () => {
             ctx.drawImage(liveWebcam, 0, 0, 480, 360);
             const dataUrl = canvas.toDataURL('image/jpeg', 0.8);
 
+            const sentAt = performance.now();
             const res = await fetch('../api/vision.php', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ action: 'check', image: dataUrl })
             });
             const data = await res.json();
+
+            if (cameraStream) hudNote.textContent = data.success ? `Face engine · ${Math.round(performance.now() - sentAt)} ms` : 'Face engine unavailable';
 
             if (!data.success) {
                 detectionLabel.textContent = 'Vision Engine Error';
@@ -229,6 +233,7 @@ document.addEventListener('DOMContentLoaded', () => {
             await populateRealCameras();
             liveWebcam.srcObject = cameraStream;
             liveWebcam.style.display = 'block';
+            hudNote.textContent = 'Camera on';
             mockFeed.style.background = 'transparent';
             btnTestCamera.innerHTML = `<span>Stop Camera</span>`;
             cameraSyncBadge.innerHTML = `<span class="tiny-dot green"></span> Webcam Live (${camResolution.value})`;
@@ -254,6 +259,7 @@ document.addEventListener('DOMContentLoaded', () => {
         isAnalyzing = false;
         liveWebcam.srcObject = null;
         liveWebcam.style.display = 'none';
+        hudNote.textContent = 'Camera off';
         mockFeed.style.background = '';
         btnTestCamera.innerHTML = `<span>Test Camera</span>`;
         cameraSyncBadge.innerHTML = `<span class="tiny-dot green"></span> Signal synchronized`;

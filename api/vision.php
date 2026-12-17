@@ -1,66 +1,27 @@
 <?php
-declare(strict_types=1);
+require_once __DIR__ . '/common.php';
 
-header('Content-Type: application/json');
+/**
+ * Camera test on SystemSettings.html (admins only).
+ *   POST {action: "check" | "embed", image: dataUrl}   returns the answer of python/face_service.py
+ */
+if ($_SERVER['REQUEST_METHOD'] !== 'POST') fail('POST only.', 405);
+$user = require_login();
+if ($user['role'] !== 'admin') fail('Administrator access required.', 403);
+session_write_close();      // don't hold the session lock while Python runs
+set_time_limit(30);
 
-if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
-    echo json_encode(['success' => false, 'error' => 'POST required']);
-    exit;
-}
+$in  = body();
+$img = $in['image'] ?? '';
+if (!is_string($img) || !preg_match('#^data:image/(jpeg|png);base64,#', $img))
+    fail('Invalid image.', 422);
 
-$input = json_decode(file_get_contents('php://input'), true) ?? [];
-$action = $input['action'] ?? 'check';
-$imageData = $input['image'] ?? '';
+$bin = base64_decode(substr($img, strpos($img, ',') + 1), true);
+if ($bin === false || strlen($bin) > 2 * 1024 * 1024 || !getimagesizefromstring($bin))
+    fail('Invalid image.', 422);
 
-if ($imageData === '') {
-    echo json_encode(['success' => false, 'error' => 'No image frame provided.']);
-    exit;
-}
+$tmp = tempnam(sys_get_temp_dir(), 'cam_');
+register_shutdown_function(function () use ($tmp) { @unlink($tmp); });
+file_put_contents($tmp, $bin);
 
-if (str_contains($imageData, ',')) {
-    $imageData = explode(',', $imageData, 2)[1];
-}
-
-$binary = base64_decode($imageData, true);
-if ($binary === false) {
-    echo json_encode(['success' => false, 'error' => 'Invalid base64 image data.']);
-    exit;
-}
-
-$uploadsDir = __DIR__ . '/../uploads';
-if (!is_dir($uploadsDir)) {
-    mkdir($uploadsDir, 0777, true);
-}
-
-$tempFile = $uploadsDir . '/frame_' . uniqid('', true) . '.jpg';
-file_put_contents($tempFile, $binary);
-
-$pythonScript = realpath(__DIR__ . '/../python/face_service.py');
-// Map 'detect' to 'check' so both old and new callers work with face_service.py
-$safeMode = match ($action) {
-    'embed' => 'embed',
-    default => 'check',
-};
-
-$cmd = 'python ' . escapeshellarg($pythonScript) . ' ' . escapeshellarg($safeMode) . ' ' . escapeshellarg(realpath($tempFile)) . ' 2>&1';
-$rawOutput = shell_exec($cmd);
-
-if (file_exists($tempFile)) {
-    unlink($tempFile);
-}
-
-if (!$rawOutput) {
-    echo json_encode(['success' => false, 'error' => 'No output from Python face service.']);
-    exit;
-}
-
-$lines = array_filter(array_map('trim', explode("\n", trim($rawOutput))));
-$lastLine = end($lines) ?: '{}';
-$decoded = json_decode($lastLine, true);
-
-if (!is_array($decoded)) {
-    echo json_encode(['success' => false, 'error' => 'Python error: ' . $rawOutput]);
-    exit;
-}
-
-echo json_encode($decoded);
+out(run_face(($in['action'] ?? 'check') === 'embed' ? 'embed' : 'check', $tmp));

@@ -11,6 +11,7 @@
     <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="../css/style.css">
     <link rel="stylesheet" href="../css/CampusPages.css">
+    <script src="../js/Logout.js" defer></script>
 </head>
 <body class="campus-page" data-page="attendance">
     <div class="campus-shell">
@@ -54,10 +55,10 @@
                     <span>Alerts</span><span class="nav-count" data-unread-count>3</span>
                 </a>
             </nav>
-            <div class="sidebar-bottom"><div class="term-card"><div><strong>Fall semester</strong><span>2025 — 2026</span></div></div><div class="student-mini"><span class="avatar">AM</span><span><strong>Ahmed Mohamed</strong><small>Computer Science</small></span><span class="online-dot" aria-label="Online"></span></div></div>
+            <div class="sidebar-bottom"><div class="term-card"><div><strong data-sem-name>&nbsp;</strong><span data-sem-years></span></div></div><div class="student-mini"><span class="avatar" data-user-initials></span><span><strong data-user-name></strong><small data-user-dept></small></span><span class="online-dot" aria-label="Online"></span></div></div>
         </aside>
         <main class="main-area">
-            <header class="topbar"><div class="crumb"><span>Workspace</span><span class="crumb-slash">/</span><strong>Mark attendance</strong></div><div class="top-actions"><span class="today-label" id="todayLabel">MONDAY, OCTOBER 20</span><a class="top-alert" href="Alerts.html" aria-label="Open alerts"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4"/></svg><i></i></a><span class="avatar top-avatar">AM</span></div></header>
+            <header class="topbar"><div class="crumb"><span>Workspace</span><span class="crumb-slash">/</span><strong>Mark attendance</strong></div><div class="top-actions"><span class="today-label" id="todayLabel">MONDAY, OCTOBER 20</span><a class="top-alert" href="Alerts.html" aria-label="Open alerts"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4"/></svg><i></i></a><span class="avatar top-avatar" data-user-initials></span></div></header>
             <div class="page-content attendance-content">
                 <section class="page-heading"><div><div class="eyebrow"><span class="eyebrow-dot"></span>FACE CHECK-IN</div><h1>Mark attendance</h1><p class="page-lede">Check in when your class starts and check out when it ends. Just look at the camera.</p></div><span class="heading-status"><span class="tiny-dot blue" id="attendanceStatusDot"></span><span id="attendanceStatusLabel">Not checked in</span></span></section>
 
@@ -117,12 +118,13 @@
                 <section class="panel records-panel checkins-panel" aria-labelledby="checkinsHeading">
                     <div class="panel-heading"><div><h2 id="checkinsHeading">Today’s check-ins</h2><p>Your face check-ins and check-outs for today</p></div><span class="records-pill"><span class="tiny-dot blue"></span><span id="checkinCountPill">0 of 3 checked in</span></span></div>
                     <div class="table-wrap"><table class="records-table"><thead><tr><th>CLASS</th><th>TIME</th><th>CHECK-IN</th><th>CHECK-OUT</th><th>STATUS</th></tr></thead><tbody id="checkinRows"></tbody></table></div>
-                    <div class="table-footer"><span>Present if you check in within 5 minutes of the start time</span><a class="panel-link" href="History.html">Full attendance history →</a></div>
+                    <div class="table-footer"><span id="lateRule"></span><a class="panel-link" href="History.html">Full attendance history →</a></div>
                 </section>
-                <p class="demo-note"><span>ⓘ</span> Check-ins are saved to your student account using the server’s clock. Face matching on this page is not connected to the face engine yet: it only checks that your camera is on and the picture is not dark.</p>
+                <p class="demo-note"><span>ⓘ</span> Check-ins are saved to your student account using the server’s clock, and only after your face matches the Face ID you registered.</p>
             </div>
         </main>
     </div>
     <script src="../js/CampusPages.js" defer></script>
+    <script src="../js/session-ui.js" defer></script>
 </body>
 </html>

@@ -12,6 +12,7 @@
     <link rel="stylesheet" href="../css/style.css">
     <link rel="stylesheet" href="../css/CampusPages.css">
     <link rel="stylesheet" href="../css/AdminPages.css">
+    <script src="../js/Logout.js" defer></script>
 </head>
 <body class="campus-page admin-page" data-page="admin-dashboard">
     <div class="campus-shell">
@@ -152,6 +153,24 @@
                 <button class="button button-primary" type="submit">Send announcement<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14m-7-7 7 7-7 7"/></svg></button>
             </div>
         </form>
+    </dialog>
+
+    <dialog class="admin-dialog live-dialog" id="liveDialog" aria-labelledby="liveHeading">
+        <div class="dialog-head">
+            <div>
+                <span class="section-kicker">LIVE CHECK-INS</span>
+                <h2 id="liveHeading">Class</h2>
+                <p id="liveSub"></p>
+            </div>
+            <button class="dialog-close" type="button" data-close-live aria-label="Close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button>
+        </div>
+        <div class="table-wrap" id="liveWrap">
+            <table class="records-table">
+                <thead><tr><th>STUDENT</th><th>CHECK-IN</th><th>CHECK-OUT</th><th>STATUS</th></tr></thead>
+                <tbody id="liveRows"></tbody>
+            </table>
+        </div>
+        <div class="empty-state" id="liveEmpty" hidden><span class="empty-icon">◷</span><h3>No students yet</h3><p>No active students are registered in this department.</p></div>
     </dialog>
 
     <div class="admin-toast" id="adminToast" role="status" aria-live="polite"></div>

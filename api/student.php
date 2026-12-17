@@ -16,6 +16,13 @@ function startStudentSession(): void {
     session_start();
 }
 
+/** Saves that this student has read one announcement, or all of them. Other students keep their own read state. */
+function markAnnouncementsRead(PDO $db, int $studentId, ?int $alertId = null): int {
+    $q=$db->prepare("INSERT IGNORE INTO alerts(user_id,audience,type,title,message,is_read,ref_key) SELECT ?,'student','read-receipt','','',1,CONCAT('read-',a.id,'-',?) FROM alerts a WHERE a.audience='student' AND a.user_id IS NULL".($alertId!==null?' AND a.id=?':''));
+    $q->execute($alertId!==null?[$studentId,$studentId,$alertId]:[$studentId,$studentId]);
+    return $q->rowCount();
+}
+
 startStudentSession();
 $studentId = $_SESSION['student_id'] ?? null;
 if (!$studentId || !is_scalar($studentId)) respond(401,['success'=>false,'error'=>['message'=>'Student login required']]);
@@ -44,8 +51,9 @@ try {
         respond(200,['success'=>true,'data'=>['records'=>$rows]]);
     }
     if ($method==='GET' && $action==='notifications') {
-        $q=$db->prepare("SELECT id,type,title,message,tag,is_read,created_at FROM alerts WHERE audience='student' AND (user_id=? OR user_id IS NULL) ORDER BY created_at DESC,id DESC");
-        $q->execute([(int)$studentId]);
+        // An announcement is one shared row, so "read" is kept per student in a read-receipt row: ref_key read-<alert id>-<student id>.
+        $q=$db->prepare("SELECT a.id,a.type,a.title,a.message,a.tag,(a.is_read=1 OR r.id IS NOT NULL) AS is_read,a.created_at FROM alerts a LEFT JOIN alerts r ON r.audience='student' AND r.ref_key=CONCAT('read-',a.id,'-',?) WHERE a.audience='student' AND a.type<>'read-receipt' AND (a.user_id=? OR a.user_id IS NULL) ORDER BY a.created_at DESC,a.id DESC");
+        $q->execute([(int)$studentId,(int)$studentId]);
         $rows=array_map(static fn(array $r):array=>['id'=>(int)$r['id'],'type'=>$r['type'],'title'=>$r['title'],'message'=>$r['message'],'tag'=>$r['tag']??'','unread'=>!(bool)$r['is_read'],'time'=>date('M j · g:i A',strtotime($r['created_at'])),'action'=>in_array($r['type'],['correction','request'],true)?'Correction request':'History'],$q->fetchAll());
         respond(200,['success'=>true,'data'=>['notifications'=>$rows,'unreadCount'=>count(array_filter($rows,static fn($n)=>$n['unread']))]]);
     }
@@ -54,12 +62,16 @@ try {
         if (!isset($in['id']) || !ctype_digit((string)$in['id'])) respond(422,['success'=>false,'error'=>['message'=>'A valid alert id is required']]);
         $q=$db->prepare("UPDATE alerts SET is_read=1 WHERE id=? AND audience='student' AND user_id=?");
         $q->execute([(int)$in['id'],(int)$studentId]);
-        if (!$q->rowCount()) { $check=$db->prepare("SELECT id FROM alerts WHERE id=? AND audience='student' AND user_id=?"); $check->execute([(int)$in['id'],(int)$studentId]); if (!$check->fetch()) respond(404,['success'=>false,'error'=>['message'=>'Personal alert not found']]); }
+        if (!$q->rowCount()) {
+            $check=$db->prepare("SELECT user_id FROM alerts WHERE id=? AND audience='student' AND (user_id=? OR user_id IS NULL)"); $check->execute([(int)$in['id'],(int)$studentId]); $alert=$check->fetch();
+            if (!$alert) respond(404,['success'=>false,'error'=>['message'=>'Alert not found']]);
+            if ($alert['user_id']===null) markAnnouncementsRead($db,(int)$studentId,(int)$in['id']);
+        }
         respond(200,['success'=>true,'data'=>['updated'=>true]]);
     }
     if ($method==='POST' && $action==='notifications-read-all') {
         $q=$db->prepare("UPDATE alerts SET is_read=1 WHERE audience='student' AND user_id=? AND is_read=0"); $q->execute([(int)$studentId]);
-        respond(200,['success'=>true,'data'=>['updated'=>$q->rowCount(),'broadcastReadState'=>'shared; requires approved schema addition for per-student read state']]);
+        respond(200,['success'=>true,'data'=>['updated'=>$q->rowCount()+markAnnouncementsRead($db,(int)$studentId)]]);
     }
     if ($method==='GET' && $action==='requests') {
         $q=$db->prepare("SELECT cr.id,cr.student_id AS studentId,u.full_name AS student,cr.course_id AS courseId,cr.requested_status AS requestedStatus,cr.reason,cr.status,UNIX_TIMESTAMP(cr.submitted_at)*1000 AS submittedAt,UNIX_TIMESTAMP(cr.resolved_at)*1000 AS resolvedAt,cr.resolved_by AS resolvedById,rv.full_name AS resolvedBy,cr.review_note AS reviewNote,c.name AS course,cr.session_date AS date FROM correction_requests cr JOIN users u ON u.id=cr.student_id JOIN courses c ON c.id=cr.course_id LEFT JOIN users rv ON rv.id=cr.resolved_by WHERE cr.student_id=? ORDER BY cr.submitted_at DESC,cr.id DESC");

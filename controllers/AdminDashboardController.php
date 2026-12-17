@@ -98,6 +98,41 @@ final class AdminDashboardController
             $rows);
     }
 
+    /** GET ?action=class-live&id=3  – who has checked in to this class today ("View live check-ins"). */
+    public function liveClass(): array
+    {
+        $id = AdminGuard::intId($_GET['id'] ?? null);
+        $course = null;
+        foreach ($this->todayCourses() as $c) {
+            if ($c['id'] === $id) {
+                $course = $c;
+            }
+        }
+        if ($course === null) {
+            AdminGuard::fail(404, 'Class not found');
+        }
+        // A student takes every course of their department (see api/student_today.php).
+        $stmt = $this->db->prepare(
+            "SELECT u.full_name, u.university_id, a.status,
+                    TIME_FORMAT(a.check_in_time, '%H:%i') AS check_in, TIME_FORMAT(a.check_out_time, '%H:%i') AS check_out
+             FROM courses c
+             JOIN users u ON u.role = 'student' AND u.status = 'active' AND u.department = c.department
+             LEFT JOIN (SELECT student_id, MAX(id) AS id FROM attendance
+                        WHERE course_id = ? AND session_date = CURDATE() GROUP BY student_id) m ON m.student_id = u.id
+             LEFT JOIN attendance a ON a.id = m.id
+             WHERE c.id = ?
+             ORDER BY a.check_in_time IS NULL, a.check_in_time DESC, u.full_name"
+        );
+        $stmt->execute([$id, $id]);
+        return [
+            'class'    => $course,
+            'students' => array_map(static fn(array $r): array => [
+                'name' => $r['full_name'], 'universityId' => $r['university_id'], 'status' => $r['status'],
+                'checkIn' => $r['check_in'], 'checkOut' => $r['check_out'],
+            ], $stmt->fetchAll()),
+        ];
+    }
+
     /* ---------------------------------------------------------------- */
 
     private function todayCourses(): array

@@ -5,9 +5,12 @@ $u = require_login();
 session_write_close();
 
 $aud = $u['role'] === 'admin' ? 'admin' : 'student';
-$st = db()->prepare('SELECT COUNT(*) FROM alerts
-                     WHERE is_read = 0 AND audience = ? AND (user_id = ? OR user_id IS NULL)');
-$st->execute([$aud, $u['id']]);
+// announcements (user_id NULL) count as read once this student has a read-receipt row (api/student.php)
+$st = db()->prepare("SELECT COUNT(*) FROM alerts a
+                     WHERE a.is_read = 0 AND a.audience = ? AND (a.user_id = ? OR a.user_id IS NULL)
+                       AND NOT EXISTS (SELECT 1 FROM alerts r WHERE r.audience = 'student'
+                                       AND r.ref_key = CONCAT('read-', a.id, '-', ?))");
+$st->execute([$aud, $u['id'], $u['id']]);
 
 out([
     'success' => true,

@@ -55,10 +55,10 @@
                     <span>Alerts</span><span class="nav-count" data-unread-count>3</span>
                 </a>
             </nav>
-            <div class="sidebar-bottom"><div class="term-card"><div><strong>Fall semester</strong><span>2025 — 2026</span></div></div><div class="student-mini"><span class="avatar">AM</span><span><strong>Ahmed Mohamed</strong><small>Computer Science</small></span><span class="online-dot" aria-label="Online"></span></div></div>
+            <div class="sidebar-bottom"><div class="term-card"><div><strong data-sem-name>&nbsp;</strong><span data-sem-years></span></div></div><div class="student-mini"><span class="avatar" data-user-initials></span><span><strong data-user-name></strong><small data-user-dept></small></span><span class="online-dot" aria-label="Online"></span></div></div>
         </aside>
         <main class="main-area">
-            <header class="topbar"><div class="crumb"><span>Workspace</span><span class="crumb-slash">/</span><strong>Alerts</strong></div><div class="top-actions"><span class="today-label" id="todayLabel">MONDAY, OCTOBER 20</span><a class="top-alert active-alert" href="Alerts.html" aria-label="Open alerts"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4"/></svg><i></i></a><span class="avatar top-avatar">AM</span></div></header>
+            <header class="topbar"><div class="crumb"><span>Workspace</span><span class="crumb-slash">/</span><strong>Alerts</strong></div><div class="top-actions"><span class="today-label" id="todayLabel">MONDAY, OCTOBER 20</span><a class="top-alert active-alert" href="Alerts.html" aria-label="Open alerts"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4"/></svg><i></i></a><span class="avatar top-avatar" data-user-initials></span></div></header>
             <div class="page-content alerts-content">
                 <section class="page-heading"><div><div class="eyebrow"><span class="eyebrow-dot"></span>STAY IN THE LOOP</div><h1>Your notifications</h1><p class="page-lede">Important updates about your attendance, all in one place.</p></div><button class="button button-soft" id="markAllRead" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 4 4L19 6"/><path d="M3 6h3M3 18h3"/></svg>Mark all as read</button></section>
                 <section class="notification-overview"><div class="notification-overview-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4"/></svg><span id="alertHeroCount">3</span></div><div><strong>You’re all caught up with your classes.</strong><p id="alertSummary">You have 3 unread updates. Here’s what’s happening this week.</p></div></section>
@@ -68,5 +68,6 @@
         </main>
     </div>
     <script src="../js/CampusPages.js" defer></script>
+    <script src="../js/session-ui.js" defer></script>
 </body>
 </html>

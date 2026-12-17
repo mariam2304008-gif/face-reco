@@ -2,7 +2,7 @@
 declare(strict_types=1);
 
 /* ---------- Settings ---------- */
-const PYTHON_BIN  = 'C:\\Users\\Admin\\AppData\\Local\\Microsoft\\WindowsApps\\python.exe'; // from `where python`
+define('PYTHON_BIN', find_python());   // needs opencv-python and numpy; set CAMPUSLENS_PYTHON to choose another Python
 const FACE_SCRIPT = __DIR__ . '/../python/face_service.py';
 const ALLOWED_EMAIL_DOMAIN = '@miuegypt.edu.eg';
 const COSINE_THRESHOLD = 0.363;
@@ -22,6 +22,18 @@ set_exception_handler(function ($e) {
 });
 
 /* ---------- Helpers ---------- */
+/** CAMPUSLENS_PYTHON, else the original computer's path, else a Python installed for the current Windows user. */
+function find_python(): string {
+    $default = 'C:\\Users\\Admin\\AppData\\Local\\Microsoft\\WindowsApps\\python.exe';   // from `where python`
+    if ($env = getenv('CAMPUSLENS_PYTHON')) return $env;
+    $home = str_replace('\\', '/', (string)getenv('USERPROFILE'));
+    if ($home === '' || is_dir('C:/Users/Admin')) return $default;
+    $found = array_merge(
+        array_filter(["$home/miniconda3/python.exe", "$home/anaconda3/python.exe"], 'is_file'),
+        array_reverse(glob("$home/AppData/Local/Programs/Python/Python3*/python.exe") ?: [])
+    );
+    return $found[0] ?? $default;
+}
 function db(): PDO { return Database::getInstance()->getConnection(); }
 function out(array $d, int $code = 200) { http_response_code($code); echo json_encode($d); exit; }
 function fail(string $m, int $code = 400, array $x = []) { out(['success' => false, 'message' => $m] + $x, $code); }

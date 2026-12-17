@@ -18,6 +18,7 @@
   function fill(data) {
     const u = data.user, n = data.unread_alerts;
     document.querySelectorAll('[data-user-name]').forEach(e => e.textContent = u.full_name);
+    document.querySelectorAll('[data-user-first]').forEach(e => e.textContent = ', ' + u.full_name.trim().split(/\s+/)[0]);
     document.querySelectorAll('[data-user-initials]').forEach(e => e.textContent = initials(u.full_name));
     document.querySelectorAll('[data-user-dept]').forEach(e => e.textContent = u.department);
     document.querySelectorAll('[data-unread-count]').forEach(e => { e.textContent = n; e.hidden = n === 0; });

@@ -41,6 +41,7 @@ try {
         },
         'GET dashboard'              => [$dashboard, 'overview'],
         'GET export-attendance'      => [$dashboard, 'exportAttendance'],
+        'GET class-live'             => [$dashboard, 'liveClass'],
 
         'GET corrections'            => [$corrections, 'list'],
         'GET correction'             => [$corrections, 'get'],

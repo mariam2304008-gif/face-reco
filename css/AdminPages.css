@@ -46,6 +46,7 @@
 .mini-track span { display: block; height: 100%; border-radius: inherit; background: linear-gradient(90deg, #7484CC, #A493D5); }
 .mini-track.low span { background: linear-gradient(90deg, #D7A445, #E5BE6B); }
 .feed-btn { display: inline-flex; min-height: 38px; align-items: center; gap: 8px; padding: 0 12px; border: 1px solid #E1DDF0; border-radius: 8px; color: #474276 !important; background: #fff; font-size: 13px; font-weight: 700; text-decoration: none; transition: border-color .16s, background .16s; }
+button.feed-btn { cursor: pointer; }
 .feed-btn:hover { border-color: #CAC2E4; background: #FAF8FF; }
 .live-pulse { width: 7px; height: 7px; border-radius: 50%; background: #D27A87; box-shadow: 0 0 0 0 #d27a8766; animation: livePulse 1.8s ease-out infinite; }
 @keyframes livePulse { 70% { box-shadow: 0 0 0 7px #d27a8700; } 100% { box-shadow: 0 0 0 0 #d27a8700; } }
@@ -71,6 +72,7 @@
 
 /* Broadcast dialog */
 .admin-dialog { width: min(480px, calc(100vw - 32px)); padding: 0; border: 1px solid #E5E1F2; border-radius: 17px; color: var(--cp-ink); background: #fff; box-shadow: 0 24px 60px #2a2e6340; font-family: 'Plus Jakarta Sans', sans-serif; }
+.live-dialog { width: min(640px, calc(100vw - 32px)); max-height: calc(100vh - 32px); overflow-y: auto; }
 .admin-dialog::backdrop { background: #2a2e6373; backdrop-filter: blur(3px); }
 .admin-dialog form { display: grid; gap: 15px; padding: 0 21px 21px; }
 .dialog-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; padding: 20px 21px 16px; }
