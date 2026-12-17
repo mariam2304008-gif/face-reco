@@ -1,13 +1,13 @@
 document.querySelectorAll('.toggle-pass').forEach(function (btn) {
-            btn.addEventListener('click', function () {
-                var input = document.getElementById(btn.dataset.target);
-                var show = input.type === 'password';
+    btn.addEventListener('click', function () {
+        var input = document.getElementById(btn.dataset.target);
+        var show = input.type === 'password';
 
-                input.type = show ? 'text' : 'password';
-                btn.classList.toggle('is-visible', show);
-                btn.setAttribute('aria-label', show ? 'Hide password' : 'Show password');
-            });
-        });
+        input.type = show ? 'text' : 'password';
+        btn.classList.toggle('is-visible', show);
+        btn.setAttribute('aria-label', show ? 'Hide password' : 'Show password');
+    });
+});
 
 const form = document.querySelector('.signup-form');
 
@@ -23,7 +23,7 @@ const rules = {
         return '';
     },
     email: function (v) {
-        if (!/^[a-zA-Z]+[a-zA-Z0-9._-]*@miuegypt\.edu\.eg$/.test(v.trim().toLowerCase()))
+        if (!/^[a-zA-Z]+\d{7}@miuegypt\.edu\.eg$/.test(v.trim().toLowerCase()))
             return 'Use your university email (@miuegypt.edu.eg).';
         return '';
     },
@@ -54,7 +54,7 @@ function showError(input, message) {
         if (box) {
             box.appendChild(err);
         } else {
-            input.closest('.consent').after(err); 
+            input.closest('.consent').after(err);
         }
     }
     err.textContent = message;
@@ -103,13 +103,13 @@ form.addEventListener('submit', async function (e) {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
-                full_name:     document.getElementById('name').value,
+                full_name: document.getElementById('name').value,
                 university_id: document.getElementById('student-id').value,
-                email:         document.getElementById('email').value,
-                department:    document.getElementById('department').value,
-                password:      document.getElementById('password').value,
-                confirm:       document.getElementById('confirm').value,
-                consent:       document.getElementById('consent').checked
+                email: document.getElementById('email').value,
+                department: document.getElementById('department').value,
+                password: document.getElementById('password').value,
+                confirm: document.getElementById('confirm').value,
+                consent: document.getElementById('consent').checked
             })
         });
         var data = await res.json();

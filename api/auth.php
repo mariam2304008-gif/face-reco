@@ -2,6 +2,9 @@
 declare(strict_types=1);
 
 header('Content-Type: application/json');
+header('Content-Type: application/json');
+header('Cache-Control: no-store, no-cache, must-revalidate, max-age=0');
+header('Pragma: no-cache');
 require_once __DIR__ . '/../controllers/AuthController.php';
 
 $input = json_decode(file_get_contents('php://input'), true) ?? $_POST;

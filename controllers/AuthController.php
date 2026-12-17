@@ -1,16 +1,20 @@
 <?php
+
 declare(strict_types=1);
 
 require_once __DIR__ . '/../models/User.php';
 
-class AuthController {
+class AuthController
+{
     private User $userModel;
 
-    public function __construct() {
+    public function __construct()
+    {
         $this->userModel = new User();
     }
 
-   private function resolveRoleFromEmail(string $email): ?string {
+    private function resolveRoleFromEmail(string $email): ?string
+    {
         // Must be a valid @miuegypt.edu.eg email starting with letters
         if (!preg_match('/^[a-zA-Z]+[a-zA-Z0-9._-]*@miuegypt\.edu\.eg$/', $email)) {
             return null;
@@ -22,8 +26,9 @@ class AuthController {
         // Admin: any other valid @miuegypt.edu.eg email (e.g., mohamed@miuegypt.edu.eg or ahmedhany61@miuegypt.edu.eg)
         return 'admin';
     }
-    
-    public function login(array $data): array {
+
+    public function login(array $data): array
+    {
         $email = strtolower(trim($data['email'] ?? ''));
         $password = $data['password'] ?? '';
 
@@ -60,13 +65,20 @@ class AuthController {
             session_start();
         }
         session_regenerate_id(true);
+
+        if (session_status() === PHP_SESSION_NONE) {
+            session_start();
+        }
+        session_regenerate_id(true);
         $_SESSION['user_id']       = $user['id'];
         $_SESSION['university_id'] = $user['university_id'];
         $_SESSION['full_name']     = $user['full_name'];
         $_SESSION['role']          = $user['role'];
         $_SESSION['department']    = $user['department'];
 
-        if ($user['role'] === 'student') { $_SESSION['student_id'] = (int)$user['id']; }
+        if ($user['role'] === 'student') {
+            $_SESSION['student_id'] = (int)$user['id'];
+        }
 
         $this->userModel->updateLastActive((int)$user['id']);
 
@@ -83,7 +95,8 @@ class AuthController {
         ];
     }
 
-    public function register(array $data): array {
+    public function register(array $data): array
+    {
         $fullName = trim($data['full_name'] ?? '');
         $email    = strtolower(trim($data['email'] ?? ''));
         $password = $data['password'] ?? '';
@@ -125,7 +138,8 @@ class AuthController {
         ];
     }
 
-    public function logout(): array {
+    public function logout(): array
+    {
         if (session_status() === PHP_SESSION_NONE) {
             session_start();
         }
