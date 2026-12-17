@@ -60,7 +60,7 @@ $pdo->beginTransaction();
 $pdo->prepare('INSERT INTO face_templates (user_id, template, samples_count) VALUES (?, ?, 3)
                ON DUPLICATE KEY UPDATE template = VALUES(template), samples_count = 3')
     ->execute([$user['id'], encrypt_template($avg)]);
-$pdo->prepare('UPDATE users SET face_enrolled = 1 WHERE id = ?')->execute([$user['id']]);
+$pdo->prepare('UPDATE users SET face_enrolled = 1, face_enrolled_at = NOW() WHERE id = ?')->execute([$user['id']]);
 $pdo->commit();
 
 out(['success' => true, 'message' => 'Face enrolled.']);

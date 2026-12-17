@@ -213,9 +213,6 @@ $('enrollBtn').onclick = async () => {
     const data = await res.json();
     if (!data.success) throw new Error(data.message);
 
-    const u = JSON.parse(localStorage.getItem('campusLensCurrentUser') || '{}');
-    u.face_enrolled = 1;
-    localStorage.setItem('campusLensCurrentUser', JSON.stringify(u));
     enrolled = true;
     $('done').hidden = false;
   } catch (err) {

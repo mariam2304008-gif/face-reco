@@ -90,7 +90,6 @@ loginForm.addEventListener('submit', async (e) => {
             return;
         }
 
-        localStorage.setItem('campusLensCurrentUser', JSON.stringify(data.user));
         window.location.href = data.redirect;
     } catch (error) {
         showError(usernameWrapper, usernameError, 'Server connection error. Make sure XAMPP Apache is running.');

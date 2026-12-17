@@ -1,2 +1,4 @@
-{"php.validate.executablePath": "C:\\php\\php.exe"
+{
+    "php.validate.executablePath": "C:\\php\\php.exe",
+    "python-envs.defaultEnvManager": "ms-python.python:system"
 }

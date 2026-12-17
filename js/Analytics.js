@@ -1,5 +1,5 @@
 // CampusLens admin: analytics. Needs AdminShared.js loaded first.
-// Everything is generated from the class schedule plus a seeded random generator, so charts stay stable between reloads.
+// Every number is calculated by api/admin.php from the real attendance records in the database.
 (function () {
     'use strict';
 
@@ -7,37 +7,14 @@
     if (!A) return;
 
     var esc = A.escapeHTML;
-    var DAY = 86400000;
-    var TARGET = 85;
-    var WEEKDAY_SHIFT = [-1, 0, 0.5, 1, 0, -3.5, -2.5];          // Sun..Sat, in percentage points
-    var PROFILE = [0.04, 0.10, 0.28, 0.34, 0.16, 0.06, 0.02];    // share of a class walking in at -20, -15 ... +10 min from its start
-    var DEPARTMENTS = [
-        { name: 'Computer Science', students: 412, bias: 1.5 },
-        { name: 'Software Engineering', students: 286, bias: 2.5 },
-        { name: 'Electrical Engineering', students: 334, bias: -1.5 },
-        { name: 'Business Administration', students: 458, bias: -4 },
-        { name: 'Cybersecurity', students: 142, bias: 3 },
-        { name: 'Information Systems', students: 198, bias: -0.5 }
-    ];
     var state = { range: 'week', style: 'bar' };
+    var data = null;
+    var TARGET = 85;
 
     function byId(id) { return document.getElementById(id); }
     function round1(number) { return Math.round(number * 10) / 10; }
-    function clamp(number, low, high) { return Math.max(low, Math.min(high, number)); }
-    function average(values) { return values.length ? values.reduce(function (sum, value) { return sum + value; }, 0) / values.length : 0; }
-
-    // Stable 0..1 number from a text seed.
-    function seeded(text) {
-        var hash = 2166136261;
-        for (var i = 0; i < text.length; i += 1) {
-            hash ^= text.charCodeAt(i);
-            hash = Math.imul(hash, 16777619);
-        }
-        hash ^= hash >>> 15;
-        hash = Math.imul(hash, 2246822507);
-        hash ^= hash >>> 13;
-        return ((hash >>> 0) % 10000) / 10000;
-    }
+    function pct(value) { return value === null || value === undefined ? '—' : Number(value).toFixed(1) + '%'; }
+    function dateOf(text) { return new Date(text + 'T12:00:00'); }
 
     function clock(minutes) {
         return A.formatClock(Math.floor(minutes / 60) + ':' + ('0' + (minutes % 60)).slice(-2));
@@ -49,36 +26,24 @@
     }
 
     function deltaHTML(difference) {
+        if (difference === null || difference === undefined) return '<span class="delta">—</span>';
         var rounded = round1(difference);
         return '<span class="delta ' + (rounded >= 0 ? 'up' : 'down') + '">' + (rounded >= 0 ? '▲ +' : '▼ ') + rounded.toFixed(1) + '</span>';
     }
 
-    /* ---------- attendance data ---------- */
-
-    function baseRate() {
-        var sum = 0;
-        var total = 0;
-        A.getCourses().forEach(function (course) { sum += course.rate * course.enrolled; total += course.enrolled; });
-        return total ? sum / total : 0.9;
-    }
-
-    function dailyRate(date, bias, salt) {
-        var noise = (seeded(salt + A.localDateValue(date.getTime())) - 0.5) * 4;   // +/- 2 points
-        return clamp(baseRate() * 100 + WEEKDAY_SHIFT[date.getDay()] + (bias || 0) + noise, 55, 99);
-    }
-
-    // `days` dates ending `endOffset` days ago (0 = ending today), oldest first.
-    function dayList(days, endOffset) {
-        var end = new Date();
-        end.setHours(12, 0, 0, 0);
-        var list = [];
-        for (var i = days - 1; i >= 0; i -= 1) list.push(new Date(end.getTime() - (i + endOffset) * DAY));
-        return list;
-    }
-
     /* ---------- attendance trend chart ---------- */
 
-    function renderTrend(series) {
+    function renderTrend() {
+        // Days with no classes (weekends, holidays) come back as null and are left out of the chart.
+        var series = data.series.filter(function (point) { return point.value !== null; }).map(function (point) {
+            return { date: dateOf(point.date), value: point.value };
+        });
+        var holder = byId('trendChart');
+        if (!series.length) {
+            holder.innerHTML = '<p class="chart-empty">No attendance has been recorded in this period yet.</p>';
+            return series;
+        }
+
         var W = 720, H = 280, L = 42, R = 14, T = 16, B = 34;
         var iw = W - L - R;
         var ih = H - T - B;
@@ -87,14 +52,14 @@
         var step = iw / series.length;
         var parts = [];
 
-        function y(value) { return T + ih - ((value - min) / (max - min)) * ih; }
+        function y(value) { return T + ih - ((Math.max(min, value) - min) / (max - min)) * ih; }
 
         [50, 60, 70, 80, 90, 100].forEach(function (tick) {
             parts.push('<line class="grid" x1="' + L + '" x2="' + (W - R) + '" y1="' + y(tick).toFixed(1) + '" y2="' + y(tick).toFixed(1) + '"/>' +
                 '<text class="axis" x="' + (L - 8) + '" y="' + (y(tick) + 4).toFixed(1) + '" text-anchor="end">' + tick + '%</text>');
         });
         parts.push('<line class="target" x1="' + L + '" x2="' + (W - R) + '" y1="' + y(TARGET).toFixed(1) + '" y2="' + y(TARGET).toFixed(1) + '"/>' +
-            '<text class="target-label" x="' + (W - R - 4) + '" y="' + (y(TARGET) - 6).toFixed(1) + '" text-anchor="end">85% requirement</text>');
+            '<text class="target-label" x="' + (W - R - 4) + '" y="' + (y(TARGET) - 6).toFixed(1) + '" text-anchor="end">' + TARGET + '% requirement</text>');
 
         var points = [];
         series.forEach(function (point, index) {
@@ -128,101 +93,64 @@
         }
 
         var values = series.map(function (p) { return p.value; });
-        var summary = 'Attendance rate for the last ' + series.length + ' days, from ' + Math.min.apply(null, values).toFixed(1) + '% to ' + Math.max.apply(null, values).toFixed(1) + '%';
-        byId('trendChart').innerHTML = '<svg class="chart-svg" viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="' + esc(summary) + '">' + parts.join('') + '</svg>';
+        var summary = 'Attendance rate for ' + series.length + ' class days, from ' + Math.min.apply(null, values).toFixed(1) + '% to ' + Math.max.apply(null, values).toFixed(1) + '%';
+        holder.innerHTML = '<svg class="chart-svg" viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="' + esc(summary) + '">' + parts.join('') + '</svg>';
+        return series;
     }
 
     /* ---------- department table ---------- */
 
-    function renderDepartments(days) {
-        var current = dayList(days, 0);
-        var previous = dayList(days, days);
-        var rows = DEPARTMENTS.map(function (dept) {
-            var now = average(current.map(function (d) { return dailyRate(d, dept.bias, dept.name); }));
-            var before = average(previous.map(function (d) { return dailyRate(d, dept.bias, dept.name); }));
-            var late = round1(now * (0.04 + seeded('late' + dept.name) * 0.04));
-            return { name: dept.name, students: dept.students, rate: now, late: late, onTime: now - late, absent: 100 - now, delta: now - before };
-        });
-        rows.sort(function (a, b) { return b.rate - a.rate; });
-
-        var totalStudents = 0;
-        var weighted = { rate: 0, late: 0, onTime: 0, absent: 0, delta: 0 };
-        rows.forEach(function (row) {
-            totalStudents += row.students;
-            Object.keys(weighted).forEach(function (key) { weighted[key] += row[key] * row.students; });
-        });
+    function renderDepartments() {
+        var rows = data.departments.rows;
+        var uni = data.departments.university;
 
         var html = rows.map(function (row) {
+            var rate = row.rate;
             return '<tr>' +
                 '<td class="course-cell"><strong>' + esc(row.name) + '</strong></td>' +
                 '<td class="time-cell">' + row.students.toLocaleString('en-US') + '</td>' +
-                '<td><div class="attend-cell"><span class="mini-track' + (row.rate < TARGET ? ' low' : '') + '"><span style="width:' + row.rate.toFixed(1) + '%"></span></span><strong class="time-cell">' + row.rate.toFixed(1) + '%</strong></div></td>' +
-                '<td class="time-cell">' + row.onTime.toFixed(1) + '%</td>' +
-                '<td class="time-cell">' + row.late.toFixed(1) + '%</td>' +
-                '<td class="time-cell">' + row.absent.toFixed(1) + '%</td>' +
+                '<td><div class="attend-cell"><span class="mini-track' + (rate !== null && rate < TARGET ? ' low' : '') + '"><span style="width:' + (rate === null ? 0 : rate.toFixed(1)) + '%"></span></span><strong class="time-cell">' + pct(rate) + '</strong></div></td>' +
+                '<td class="time-cell">' + pct(row.onTime) + '</td>' +
+                '<td class="time-cell">' + pct(row.late) + '</td>' +
+                '<td class="time-cell">' + pct(row.absent) + '</td>' +
                 '<td>' + deltaHTML(row.delta) + '</td></tr>';
         }).join('');
 
-        html += '<tr class="total-row"><td>University</td><td class="time-cell">' + totalStudents.toLocaleString('en-US') + '</td>' +
-            '<td class="time-cell">' + (weighted.rate / totalStudents).toFixed(1) + '%</td>' +
-            '<td class="time-cell">' + (weighted.onTime / totalStudents).toFixed(1) + '%</td>' +
-            '<td class="time-cell">' + (weighted.late / totalStudents).toFixed(1) + '%</td>' +
-            '<td class="time-cell">' + (weighted.absent / totalStudents).toFixed(1) + '%</td>' +
-            '<td>' + deltaHTML(weighted.delta / totalStudents) + '</td></tr>';
+        html += '<tr class="total-row"><td>University</td><td class="time-cell">' + uni.students.toLocaleString('en-US') + '</td>' +
+            '<td class="time-cell">' + pct(uni.rate) + '</td><td class="time-cell">' + pct(uni.onTime) + '</td>' +
+            '<td class="time-cell">' + pct(uni.late) + '</td><td class="time-cell">' + pct(uni.absent) + '</td>' +
+            '<td>' + deltaHTML(uni.delta) + '</td></tr>';
 
         byId('deptRows').innerHTML = html;
-        return rows;
     }
 
     /* ---------- peak entry times ---------- */
 
-    function level(perMinute) { return perMinute >= 5.5 ? 'congested' : (perMinute >= 3.5 ? 'busy' : 'normal'); }
     var LEVEL_PILL = { congested: ['breached', 'Congested'], busy: ['warning', 'Busy'], normal: ['ok', 'Normal'] };
-
-    function buildEntryModel() {
-        var courses = A.getCourses();
-        if (!courses.length) return null;
-        var offline = A.getHealth(Date.now()).offlineRooms;
-        var starts = courses.map(function (course) { return A.toMinutes(course.start); });
-        var minT = Math.floor((Math.min.apply(null, starts) - 20) / 30) * 30;
-        var maxT = Math.ceil((Math.max.apply(null, starts) + 15) / 30) * 30;
-        var count = (maxT - minT) / 10;
-        var buckets = [];
-        for (var i = 0; i < count; i += 1) buckets.push({ start: minT + i * 10, total: 0, top: 0, room: '' });
-
-        var doors = courses.map(function (course) {
-            var arrivals = Math.round(course.enrolled * course.rate);
-            var start = A.toMinutes(course.start);
-            var perBucket = {};
-            PROFILE.forEach(function (share, k) {
-                var index = Math.floor((start - 20 + k * 5 - minT) / 10);
-                if (index >= 0 && index < count) perBucket[index] = (perBucket[index] || 0) + arrivals * share;
-            });
-            var peak = 0;
-            var peakIndex = 0;
-            Object.keys(perBucket).forEach(function (key) {
-                var entries = perBucket[key];
-                var bucket = buckets[key];
-                bucket.total += entries;
-                if (entries / 10 > bucket.top) { bucket.top = entries / 10; bucket.room = course.room; }
-                if (entries > peak) { peak = entries; peakIndex = Number(key); }
-            });
-            return { room: course.room, code: course.code, entries: Math.round(peak), perMin: peak / 10, window: buckets[peakIndex].start, offline: offline.indexOf(course.room) !== -1 };
-        });
-        return { buckets: buckets, doors: doors };
-    }
+    function level(perMinute) { return perMinute >= 5.5 ? 'congested' : (perMinute >= 3.5 ? 'busy' : 'normal'); }
 
     function renderPeak() {
-        var model = buildEntryModel();
-        byId('peakEmpty').hidden = !!model;
-        byId('peakBody').hidden = !model;
-        if (!model) return null;
+        var peak = data.peak;
+        var has = peak.buckets.length > 0;
+        byId('peakEmpty').hidden = has;
+        byId('peakBody').hidden = !has;
+        if (!has) return;
+
+        // continuous 10-minute slots, padded to whole half hours
+        var first = peak.buckets[0].startMinute;
+        var last = peak.buckets[peak.buckets.length - 1].startMinute;
+        var minT = Math.floor((first - 10) / 30) * 30;
+        var maxT = Math.ceil((last + 20) / 30) * 30;
+        var byStart = {};
+        peak.buckets.forEach(function (bucket) { byStart[bucket.startMinute] = bucket; });
+        var slots = [];
+        for (var t = minT; t < maxT; t += 10) slots.push({ start: t, bucket: byStart[t] || null });
 
         var W = 720, H = 250, L = 40, R = 14, T = 14, B = 30;
         var iw = W - L - R;
         var ih = H - T - B;
-        var top = Math.max(20, Math.ceil(Math.max.apply(null, model.buckets.map(function (b) { return b.total; })) / 20) * 20);
-        var step = iw / model.buckets.length;
+        var top = Math.max(5, Math.ceil(Math.max.apply(null, peak.buckets.map(function (b) { return b.avgEntries; })) / 5) * 5);
+        var step = iw / slots.length;
         var parts = [];
 
         function y(value) { return T + ih - (value / top) * ih; }
@@ -230,53 +158,69 @@
         for (var g = 0; g <= 4; g += 1) {
             var tick = top / 4 * g;
             parts.push('<line class="grid" x1="' + L + '" x2="' + (W - R) + '" y1="' + y(tick).toFixed(1) + '" y2="' + y(tick).toFixed(1) + '"/>' +
-                '<text class="axis" x="' + (L - 8) + '" y="' + (y(tick) + 4).toFixed(1) + '" text-anchor="end">' + Math.round(tick) + '</text>');
+                '<text class="axis" x="' + (L - 8) + '" y="' + (y(tick) + 4).toFixed(1) + '" text-anchor="end">' + (Math.round(tick * 10) / 10) + '</text>');
         }
-        model.buckets.forEach(function (bucket, index) {
+        slots.forEach(function (slot, index) {
             var x = L + index * step;
-            if (bucket.total > 0.5) {
-                var tip = clock(bucket.start) + ' – ' + clock(bucket.start + 10) + ' · ' + Math.round(bucket.total) + ' entries' +
-                    (bucket.room ? ' · busiest doorway ' + bucket.room + ' (' + bucket.top.toFixed(1) + '/min)' : '');
-                parts.push('<rect class="pbar ' + level(bucket.top) + '" x="' + (x + step * 0.1).toFixed(1) + '" y="' + y(bucket.total).toFixed(1) + '" width="' + (step * 0.8).toFixed(1) + '" height="' + (T + ih - y(bucket.total)).toFixed(1) + '" rx="2"><title>' + esc(tip) + '</title></rect>');
+            if (slot.bucket) {
+                var bucket = slot.bucket;
+                var tip = clock(slot.start) + ' – ' + clock(slot.start + 10) + ' · ' + bucket.avgEntries + ' entries per day' +
+                    (bucket.busiestRoom ? ' · busiest doorway ' + bucket.busiestRoom + ' (' + bucket.busiestPerMin.toFixed(1) + '/min)' : '');
+                parts.push('<rect class="pbar ' + level(bucket.busiestPerMin) + '" x="' + (x + step * 0.1).toFixed(1) + '" y="' + y(bucket.avgEntries).toFixed(1) + '" width="' + (step * 0.8).toFixed(1) + '" height="' + (T + ih - y(bucket.avgEntries)).toFixed(1) + '" rx="2"><title>' + esc(tip) + '</title></rect>');
             }
-            if (bucket.start % 60 === 0) parts.push('<text class="axis" x="' + (x + step / 2).toFixed(1) + '" y="' + (H - 9) + '" text-anchor="middle">' + hourLabel(bucket.start) + '</text>');
+            if (slot.start % 60 === 0) parts.push('<text class="axis" x="' + (x + step / 2).toFixed(1) + '" y="' + (H - 9) + '" text-anchor="middle">' + hourLabel(slot.start) + '</text>');
         });
-        byId('peakChart').innerHTML = '<svg class="chart-svg" viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="Students entering classrooms per 10 minutes through the day, peaking just before class starts">' + parts.join('') + '</svg>';
+        byId('peakChart').innerHTML = '<svg class="chart-svg" viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="Average students checking in per 10 minutes through the day">' + parts.join('') + '</svg>';
 
-        var doors = model.doors.slice().sort(function (a, b) { return b.perMin - a.perMin; });
-        byId('hotspotList').innerHTML = doors.slice(0, 5).map(function (door, index) {
-            var pill = LEVEL_PILL[level(door.perMin)];
+        byId('hotspotList').innerHTML = peak.doors.slice(0, 5).map(function (door, index) {
+            var pill = LEVEL_PILL[door.level] || LEVEL_PILL.normal;
             return '<li class="hotspot-item"><span class="hotspot-rank">' + (index + 1) + '</span>' +
                 '<span class="hotspot-copy"><strong>' + esc(door.room) + ' <span class="code-chip">' + esc(door.code) + '</span></strong>' +
-                '<small>' + esc(clock(door.window) + ' – ' + clock(door.window + 10)) + ' · ' + door.entries + ' entries · ' + door.perMin.toFixed(1) + ' per min' + (door.offline ? ' · camera offline, estimate' : '') + '</small></span>' +
+                '<small>' + esc(clock(door.windowStartMinute) + ' – ' + clock(door.windowStartMinute + 10)) + ' · ' + door.entries + ' entries · ' + door.perMin.toFixed(1) + ' per min' + (door.cameraOffline ? ' · camera offline' : '') + '</small></span>' +
                 '<span class="sla-pill ' + pill[0] + '">' + pill[1] + '</span></li>';
         }).join('');
-        return doors[0];
     }
 
     /* ---------- summary cards + render ---------- */
 
-    function renderSummary(series, previousAverage, depts, door, days) {
-        var avg = average(series.map(function (p) { return p.value; }));
-        byId('sumAvg').innerHTML = avg.toFixed(1) + '<span class="value-percent">%</span>';
-        byId('sumAvgFoot').innerHTML = deltaHTML(avg - previousAverage) + '<span>vs previous ' + days + ' days</span>';
+    function renderSummary(days) {
+        var s = data.summary;
 
-        var best = series.reduce(function (a, b) { return b.value > a.value ? b : a; });
-        byId('sumBest').textContent = best.date.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' });
-        byId('sumBestFoot').textContent = best.value.toFixed(1) + '% attendance';
+        if (s.averageRate === null) {
+            byId('sumAvg').textContent = '—';
+            byId('sumAvgFoot').innerHTML = '<span>No attendance recorded yet</span>';
+        } else {
+            byId('sumAvg').innerHTML = s.averageRate.toFixed(1) + '<span class="value-percent">%</span>';
+            byId('sumAvgFoot').innerHTML = (s.delta === null ? '' : deltaHTML(s.delta)) + '<span>' + (s.delta === null ? 'No earlier period to compare' : 'vs previous ' + days + ' days') + '</span>';
+        }
 
-        var lowest = depts[depts.length - 1];
-        byId('sumDept').textContent = lowest.name;
-        byId('sumDeptFoot').textContent = lowest.rate.toFixed(1) + '% · ' + (lowest.rate < TARGET ? 'below' : 'above') + ' the ' + TARGET + '% requirement';
+        if (s.bestDay) {
+            byId('sumBest').textContent = dateOf(s.bestDay.date).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' });
+            byId('sumBestFoot').textContent = s.bestDay.value.toFixed(1) + '% attendance';
+        } else {
+            byId('sumBest').textContent = '—';
+            byId('sumBestFoot').textContent = 'No class days in this period';
+        }
 
+        if (s.lowestDepartment) {
+            byId('sumDept').textContent = s.lowestDepartment.name;
+            byId('sumDeptFoot').textContent = s.lowestDepartment.rate.toFixed(1) + '% · ' + (s.lowestDepartment.rate < TARGET ? 'below' : 'above') + ' the ' + TARGET + '% requirement';
+        } else {
+            byId('sumDept').textContent = '—';
+            byId('sumDeptFoot').textContent = 'No department data yet';
+        }
+
+        var door = s.busiestDoor;
         byId('sumDoor').textContent = door ? door.room : '—';
-        byId('sumDoorFoot').textContent = door ? clock(door.window) + ' – ' + clock(door.window + 10) + ' · ' + door.perMin.toFixed(1) + ' per min' : 'No classes scheduled';
+        byId('sumDoorFoot').textContent = door
+            ? clock(door.windowStartMinute) + ' – ' + clock(door.windowStartMinute + 10) + ' · ' + door.perMin.toFixed(1) + ' per min'
+            : 'No check-ins recorded';
     }
 
     function render() {
+        if (!data) return;
         var days = state.range === 'week' ? 7 : 30;
-        var series = dayList(days, 0).map(function (date) { return { date: date, value: round1(dailyRate(date, 0, 'all')) }; });
-        var previousAverage = average(dayList(days, days).map(function (date) { return dailyRate(date, 0, 'all'); }));
+        TARGET = data.target || 85;
 
         document.querySelectorAll('[data-range]').forEach(function (tab) {
             var active = tab.getAttribute('data-range') === state.range;
@@ -290,20 +234,29 @@
         });
         byId('trendPill').textContent = 'Last ' + days + ' days';
 
-        renderTrend(series);
-        var depts = renderDepartments(days);
-        var door = renderPeak();
-        renderSummary(series, previousAverage, depts, door, days);
+        renderTrend();
+        renderDepartments();
+        renderPeak();
+        renderSummary(days);
+    }
+
+    function load() {
+        return A.get('analytics', { range: state.range }).then(function (payload) {
+            data = payload;
+            render();
+        }).catch(function (error) {
+            byId('trendChart').innerHTML = '<p class="chart-empty">Could not load analytics: ' + esc(error.message) + '</p>';
+        });
     }
 
     document.querySelectorAll('[data-range]').forEach(function (tab) {
-        tab.addEventListener('click', function () { state.range = tab.getAttribute('data-range'); render(); });
+        tab.addEventListener('click', function () { state.range = tab.getAttribute('data-range'); load(); });
     });
     document.querySelectorAll('[data-style]').forEach(function (tab) {
         tab.addEventListener('click', function () { state.style = tab.getAttribute('data-style'); render(); });
     });
 
     A.init();
-    A.onChange(render);
-    render();
+    A.onChange(load);
+    load();
 }());

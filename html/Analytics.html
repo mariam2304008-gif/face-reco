@@ -13,7 +13,6 @@
     <link rel="stylesheet" href="../css/CampusPages.css">
     <link rel="stylesheet" href="../css/AdminPages.css">
     <link rel="stylesheet" href="../css/Analytics.css">
-    <script src="../js/Logout.js" defer></script>
 </head>
 <body class="campus-page admin-page" data-page="admin-analytics">
     <div class="campus-shell">
@@ -54,7 +53,7 @@
                         <h1>Analytics</h1>
                         <p class="page-lede">Attendance trends, department performance and doorway congestion across the university.</p>
                     </div>
-                    <span class="heading-status"><span class="tiny-dot blue"></span>Demo data</span>
+                    <span class="heading-status"><span class="tiny-dot green"></span>Live data</span>
                 </section>
 
                 <section class="summary-grid" aria-label="Analytics summary">
@@ -113,7 +112,7 @@
                             <tbody id="deptRows"></tbody>
                         </table>
                     </div>
-                    <div class="table-footer"><span>Sorted by attendance rate</span><span class="footer-note"><span class="tiny-dot blue"></span>Sample enrolment figures</span></div>
+                    <div class="table-footer"><span>Sorted by attendance rate</span><span class="footer-note"><span class="tiny-dot blue"></span>Registered students per department</span></div>
                 </section>
 
                 <section class="panel records-panel panel-gap" aria-labelledby="peakHeading">
@@ -133,7 +132,7 @@
                     </div>
                 </section>
 
-                <p class="demo-note"><span>ⓘ</span> Figures are generated from the class schedule and sample data in this browser. A real deployment needs attendance history from a university backend.</p>
+                <p class="demo-note"><span>ⓘ</span> Figures are calculated from the attendance records in the database. Days without classes are left out of the trend.</p>
             </div>
         </main>
     </div>

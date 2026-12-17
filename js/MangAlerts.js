@@ -1,5 +1,5 @@
-// CampusLens admin: broadcasts, admin alerts and system event log. Needs AdminShared.js loaded first.
-// Broadcasts go through A.publishAnnouncement(), which writes the student's alert list in localStorage.
+// CampusLens admin: broadcasts, admin alerts and the system event log. Needs AdminShared.js loaded first.
+// Broadcasts, alerts and logs are stored in the database (api/admin.php). Nothing is kept in the browser.
 (function () {
     'use strict';
 
@@ -7,10 +7,6 @@
     if (!A) return;
 
     var esc = A.escapeHTML;
-    var MINUTE = 60000;
-    var HOUR = 3600000;
-    var SIM_KEY = 'campusLensAdminLogSim';
-    var SEED_KEY = 'campusLensAdminLogSamples';
     var LEVELS = { success: 'Success', info: 'Info', warn: 'Warning', error: 'Error' };
     var LEVEL_CLASS = { success: 'status-present', info: 'status-info', warn: 'status-late', error: 'status-absent' };
     var PRIORITY_PILL = { normal: ['ok', 'Normal'], urgent: ['warning', 'Urgent'], emergency: ['breached', 'Emergency'] };
@@ -20,22 +16,12 @@
         emergency: 'Shown with a red warning icon. You will be asked to confirm before it is sent.'
     };
     var ALERT_DOT = { sla: 'level-error', system: 'level-warn', info: 'level-success', request: '' };
-    var LIVE_EVENTS = [
-        ['success', 'Tablets', 'Tablets at Hall NB2 synced successfully'],
-        ['success', 'Tablets', 'Tablets at Hall C03 synced successfully'],
-        ['warn', 'Recognition', 'Facial recognition confidence drop detected in Lab A14'],
-        ['info', 'Sync', 'Roster changes synced with the registrar (SIS)'],
-        ['success', 'Cameras', 'Hall NB1 camera heartbeat restored'],
-        ['warn', 'Cameras', 'High latency (480 ms) on the Library Entrance camera'],
-        ['info', 'Attendance', 'CS 305 attendance window closed'],
-        ['error', 'Recognition', 'Face model timed out in Lab C11, retry scheduled'],
-        ['success', 'Backup', 'Nightly attendance backup completed'],
-        ['info', 'Auth', 'Dr. Admin session refreshed']
-    ];
 
+    var overview = null;                 // {summary, alerts, announcements}
+    var logData = { logs: [], counts: { all: 0, success: 0, info: 0, warn: 0, error: 0 } };
     var logFilter = 'all';
     var logSearch = '';
-    var simTimer = null;
+    var paused = false;                  // "Live feed" toggle: pauses the automatic refresh (not saved anywhere)
     var toastTimer = null;
 
     var form = document.getElementById('broadcastForm');
@@ -53,78 +39,29 @@
         toastTimer = setTimeout(function () { toast.classList.remove('show'); }, 4200);
     }
 
-    /* ---------- sample + simulated log events ---------- */
-
-    // Adds a few realistic events once per browser so the log viewer is not empty on first visit.
-    function seedSampleLogs() {
-        try {
-            if (localStorage.getItem(SEED_KEY) === '1') return;
-            localStorage.setItem(SEED_KEY, '1');
-        } catch (error) { return; }
-        var now = Date.now();
-        var samples = [
-            ['success', 'Tablets', 'Tablets at Hall NB2 synced successfully', 4],
-            ['warn', 'Recognition', 'Facial recognition confidence drop detected in Lab A14', 18],
-            ['success', 'Tablets', 'Tablets at Hall C03 synced successfully', 33],
-            ['error', 'Cameras', 'Lab B06 camera unreachable after 3 retries', 97],
-            ['info', 'Sync', 'Face embeddings backed up (12 students)', 140],
-            ['warn', 'Recognition', 'Low light reduced the match rate at Library Entrance', 210],
-            ['success', 'Attendance', 'AI 410 attendance window closed: 79 / 85 present', 300],
-            ['info', 'Auth', 'Dr. Admin signed in', 420]
-        ];
-        var logs = A.readSavedList(A.KEYS.logs, []);
-        samples.forEach(function (sample, index) {
-            logs.push({ id: 'sample-' + index, level: sample[0], source: sample[1], message: sample[2], time: now - sample[3] * MINUTE });
-        });
-        logs.sort(function (a, b) { return b.time - a.time; });
-        A.saveList(A.KEYS.logs, logs.slice(0, 100));
-    }
-
-    function emitLiveEvent() {
-        var event = LIVE_EVENTS[Math.floor(Math.random() * LIVE_EVENTS.length)];
-        A.addLog(event[0], event[1], event[2]);
-        A.notifyChange();
-    }
-
-    function readSim() {
-        try { return localStorage.getItem(SIM_KEY) !== '0'; } catch (error) { return true; }
-    }
-
-    function setSim(on) {
-        try { localStorage.setItem(SIM_KEY, on ? '1' : '0'); } catch (error) { /* ignore */ }
-        clearInterval(simTimer);
-        simTimer = on ? setInterval(emitLiveEvent, 15000) : null;
-        byId('liveToggle').setAttribute('aria-pressed', String(on));
-        byId('liveToggle').classList.toggle('is-paused', !on);
-        byId('liveToggleText').textContent = on ? 'Live feed on' : 'Live feed paused';
-    }
-
     /* ---------- rendering ---------- */
 
     function renderSummary() {
-        var now = Date.now();
-        var sent = A.getAnnouncements();
-        var alerts = A.getAdminAlerts();
-        var unread = alerts.filter(function (alert) { return alert.unread; }).length;
-        var recent = A.getLogs().filter(function (log) { return now - log.time < 24 * HOUR; });
-        var warnings = recent.filter(function (log) { return log.level === 'warn'; }).length;
-        var errors = recent.filter(function (log) { return log.level === 'error'; }).length;
-        var health = A.getHealth(now);
+        var s = overview.summary;
+        var sent = overview.announcements;
+        var warnings = s.issues24h.warnings;
+        var errors = s.issues24h.errors;
+        var cams = s.cameras;
 
-        byId('sumSent').textContent = pad2(sent.length);
-        byId('sumSentFoot').textContent = sent.length ? 'Last sent ' + A.timeAgo(sent[0].time) : 'Nothing sent yet';
-        byId('sumUnread').textContent = pad2(unread);
-        byId('sumUnreadFoot').textContent = alerts.length + ' alert' + (alerts.length === 1 ? '' : 's') + ' in total';
+        byId('sumSent').textContent = pad2(s.announcementsSent);
+        byId('sumSentFoot').textContent = sent.length ? 'Last sent ' + A.timeAgo(A.at(sent[0].ageSeconds)) : 'Nothing sent yet';
+        byId('sumUnread').textContent = pad2(s.unreadAlerts);
+        byId('sumUnreadFoot').textContent = s.totalAlerts + ' alert' + (s.totalAlerts === 1 ? '' : 's') + ' in total';
         byId('sumIssues').textContent = pad2(warnings + errors);
         byId('sumIssuesFoot').textContent = errors + ' error' + (errors === 1 ? '' : 's') + ' · ' + warnings + ' warning' + (warnings === 1 ? '' : 's');
         byId('sumIssuesCard').classList.toggle('alert-card', errors > 0);
-        byId('sumCams').innerHTML = health.online + '<span class="summary-total">/ ' + health.total + '</span>';
-        byId('sumCamsFoot').textContent = health.offlineRooms.length ? 'Offline: ' + health.offlineRooms.join(', ') : 'All cameras online';
+        byId('sumCams').innerHTML = cams.online + '<span class="summary-total">/ ' + cams.total + '</span>';
+        byId('sumCamsFoot').textContent = cams.offlineRooms.length ? 'Offline: ' + cams.offlineRooms.join(', ') : 'All cameras online';
     }
 
     function renderSent() {
-        var list = A.getAnnouncements();
-        byId('sentList').innerHTML = list.slice(0, 6).map(function (item) {
+        var list = overview.announcements;
+        byId('sentList').innerHTML = list.map(function (item) {
             var pill = PRIORITY_PILL[item.priority] || PRIORITY_PILL.normal;
             return '<li class="sent-item"><div class="sent-top"><strong>' + esc(item.title) + '</strong><span class="sla-pill ' + pill[0] + '">' + pill[1] + '</span></div>' +
                 '<p>' + esc(item.message) + '</p><small>' + esc(A.formatDateTime(item.time)) + ' · by ' + esc(item.author || 'Admin') + '</small></li>';
@@ -133,16 +70,15 @@
     }
 
     function renderAlerts() {
-        var alerts = A.getAdminAlerts();
+        var alerts = overview.alerts;
         byId('alertFeed').innerHTML = alerts.slice(0, 8).map(function (alert) {
-            var ref = /^(req|sla)-(.+)$/.exec(alert.refId || '');
-            var review = ref ? '<a class="feed-btn" href="AdminCorr.html?id=' + encodeURIComponent(ref[2]) + '">Review</a>' : '';
+            var review = alert.ref ? '<a class="feed-btn" href="AdminCorr.html?id=' + encodeURIComponent(alert.ref.requestId) + '">Review</a>' : '';
             var mark = alert.unread
                 ? '<button class="feed-btn" type="button" data-mark-read="' + esc(alert.id) + '">Mark read</button>'
                 : '<span class="read-tag">Read</span>';
             return '<li class="activity-item feed-item' + (alert.unread ? '' : ' is-read') + '">' +
                 '<span class="activity-dot ' + (ALERT_DOT[alert.type] || '') + '"></span>' +
-                '<span class="activity-copy"><strong>' + esc(alert.title) + '</strong><span class="feed-msg">' + esc(alert.message) + '</span><small>' + esc(A.timeAgo(alert.time)) + '</small></span>' +
+                '<span class="activity-copy"><strong>' + esc(alert.title) + '</strong><span class="feed-msg">' + esc(alert.message) + '</span><small>' + esc(A.timeAgo(A.at(alert.ageSeconds))) + '</small></span>' +
                 '<span class="feed-actions">' + review + mark + '</span></li>';
         }).join('');
         byId('alertEmpty').hidden = alerts.length > 0;
@@ -150,11 +86,9 @@
     }
 
     function renderLogs() {
-        var logs = A.getLogs();
-        var counts = { all: logs.length, error: 0, warn: 0, success: 0, info: 0 };
-        logs.forEach(function (log) { if (counts[log.level] !== undefined) counts[log.level] += 1; });
+        var counts = logData.counts;
         document.querySelectorAll('[data-log-count]').forEach(function (element) {
-            element.textContent = String(counts[element.getAttribute('data-log-count')]);
+            element.textContent = String(counts[element.getAttribute('data-log-count')] || 0);
         });
         document.querySelectorAll('[data-log-filter]').forEach(function (tab) {
             var active = tab.getAttribute('data-log-filter') === logFilter;
@@ -162,27 +96,52 @@
             tab.setAttribute('aria-pressed', String(active));
         });
 
-        var visible = logs.filter(function (log) {
+        var visible = logData.logs.filter(function (log) {
             if (logFilter !== 'all' && log.level !== logFilter) return false;
             return !logSearch || (String(log.message) + ' ' + String(log.source)).toLowerCase().indexOf(logSearch) !== -1;
         });
         byId('logRows').innerHTML = visible.map(function (log) {
-            return '<tr><td class="date-cell">' + esc(A.formatDateTime(log.time)) + '<small>' + esc(A.timeAgo(log.time)) + '</small></td>' +
+            var time = A.at(log.ageSeconds);
+            return '<tr><td class="date-cell">' + esc(A.formatDateTime(log.time)) + '<small>' + esc(A.timeAgo(time)) + '</small></td>' +
                 '<td><span class="status-badge ' + (LEVEL_CLASS[log.level] || 'status-info') + '">' + esc(LEVELS[log.level] || 'Info') + '</span></td>' +
                 '<td class="msg">' + esc(log.message) + '</td>' +
                 '<td>' + esc(log.source) + '</td></tr>';
         }).join('');
         byId('logWrap').hidden = visible.length === 0;
         byId('logEmpty').hidden = visible.length > 0;
-        byId('logFooter').textContent = 'Showing ' + visible.length + ' of ' + logs.length + ' event' + (logs.length === 1 ? '' : 's');
+        byId('logFooter').textContent = 'Showing ' + visible.length + ' of ' + counts.all + ' event' + (counts.all === 1 ? '' : 's');
     }
 
     function renderAll() {
-        renderSummary();
-        renderSent();
-        renderAlerts();
+        if (overview) {
+            renderSummary();
+            renderSent();
+            renderAlerts();
+        }
         renderLogs();
-        byId('liveSyncLabel').textContent = 'Live · updated ' + new Date().toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+        byId('liveSyncLabel').textContent = (paused ? 'Paused · last updated ' : 'Live · updated ') + new Date().toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+    }
+
+    function load() {
+        return Promise.all([A.get('alerts'), A.get('logs', { limit: 500 })]).then(function (results) {
+            overview = results[0];
+            logData = results[1];
+            renderAll();
+        }).catch(function (error) {
+            byId('liveSyncLabel').textContent = 'Could not refresh · ' + error.message;
+        });
+    }
+
+    // Periodic refreshes are skipped while the live feed is paused; actions below always reload.
+    function autoRefresh() { return paused ? null : load(); }
+
+    function setLive(on) {
+        paused = !on;
+        byId('liveToggle').setAttribute('aria-pressed', String(on));
+        byId('liveToggle').classList.toggle('is-paused', !on);
+        byId('liveToggleText').textContent = on ? 'Live feed on' : 'Live feed paused';
+        if (on) load();
+        else renderAll();
     }
 
     /* ---------- broadcast form ---------- */
@@ -226,21 +185,27 @@
         }
         if (priority === 'emergency' && !window.confirm('Send this EMERGENCY alert to every student now?')) return;
 
-        A.publishAnnouncement({ title: title, message: message, priority: priority });
-        form.reset();
-        byId('announceCount').textContent = '0';
-        updateHint();
-        A.notifyChange();
-        showToast((priority === 'emergency' ? 'Emergency alert' : 'Announcement') + ' sent. Students will see it in their Alerts.');
+        var submit = form.querySelector('[type="submit"]');
+        if (submit) submit.disabled = true;
+        A.post('announce', { title: title, message: message, priority: priority }).then(function () {
+            form.reset();
+            byId('announceCount').textContent = '0';
+            updateHint();
+            showToast((priority === 'emergency' ? 'Emergency alert' : 'Announcement') + ' sent. Students will see it in their Alerts.');
+            return load();
+        }).catch(function (error) {
+            if (error.field === 'title') setError(titleInput, error.message);
+            else if (error.field === 'message') setError(messageInput, error.message);
+            else showToast(error.message);
+        }).then(function () { if (submit) submit.disabled = false; });
     });
 
     /* ---------- admin alerts + log actions ---------- */
 
     function markRead(id) {
-        var list = A.readSavedList(A.KEYS.adminAlerts, []);
-        list.forEach(function (alert) { if (id === 'all' || alert.id === id) alert.unread = false; });
-        A.saveList(A.KEYS.adminAlerts, list);
-        A.notifyChange();
+        var body = id === 'all' ? { all: true } : { id: Number(id) };
+        A.post('alert-read', body).then(function () { return Promise.all([A.refreshBadges(), load()]); })
+            .catch(function (error) { showToast(error.message); });
     }
 
     byId('alertFeed').addEventListener('click', function (event) {
@@ -256,20 +221,17 @@
         logSearch = event.target.value.trim().toLowerCase();
         renderLogs();
     });
-    byId('liveToggle').addEventListener('click', function () { setSim(byId('liveToggle').getAttribute('aria-pressed') !== 'true'); });
+    byId('liveToggle').addEventListener('click', function () { setLive(byId('liveToggle').getAttribute('aria-pressed') !== 'true'); });
     byId('clearLogs').addEventListener('click', function () {
         if (!window.confirm('Clear the whole system event log? This also empties the dashboard activity list.')) return;
-        A.saveList(A.KEYS.logs, []);
-        A.addLog('info', 'Logs', 'Event log cleared by Dr. Admin');
-        A.notifyChange();
+        A.post('logs-clear', {}).then(function () { return load(); })
+            .catch(function (error) { showToast(error.message); });
     });
 
     /* ---------- start ---------- */
 
     A.init();
-    seedSampleLogs();
-    A.onChange(renderAll);
+    A.onChange(autoRefresh);
     updateHint();
-    renderAll();
-    setSim(readSim());
+    setLive(true);
 }());

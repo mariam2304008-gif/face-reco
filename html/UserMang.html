@@ -13,7 +13,6 @@
     <link rel="stylesheet" href="../css/CampusPages.css">
     <link rel="stylesheet" href="../css/AdminPages.css">
     <link rel="stylesheet" href="../css/UserMang.css">
-    <script src="../js/Logout.js" defer></script>
 </head>
 <body class="campus-page admin-page" data-page="admin-users">
     <div class="campus-shell">
@@ -55,7 +54,6 @@
                         <p class="page-lede">Oversee student enrollments and the face-embedding database.</p>
                     </div>
                     <div class="um-bulk">
-                        <button class="button button-soft" id="openImport" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V3m0 0L8 7m4-4 4 4"/><path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg>Import students</button>
                         <button class="button button-primary" id="exportRoster" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m0 0 4-4m-4 4-4-4"/><path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg>Export roster</button>
                     </div>
                 </section>
@@ -118,10 +116,10 @@
                     </div>
                     <div class="empty-state" id="studentsEmpty" hidden><span class="empty-icon">⌕</span><h3>No students found</h3><p>Try another search or clear your filters.</p><button class="button button-soft" type="button" id="emptyClearFilters">Clear filters</button></div>
                     <div class="um-more" id="loadMoreWrap" hidden><button class="button button-soft" id="loadMore" type="button">Show more students</button></div>
-                    <div class="table-footer"><span id="studentsFooter">Showing 0 of 0 students</span><span class="footer-note"><span class="tiny-dot green"></span>Saved in this browser</span></div>
+                    <div class="table-footer"><span id="studentsFooter">Showing 0 of 0 students</span><span class="footer-note"><span class="tiny-dot green"></span>Saved in the database</span></div>
                 </section>
 
-                <p class="demo-note"><span>ⓘ</span> Demo roster stored in this browser. Face scans, onboarding links and imports are simulated; a real deployment needs a university backend and a face-embedding service.</p>
+                <p class="demo-note"><span>ⓘ</span> Students, suspensions and re-scan requests are saved in the database. Students enroll their own face from the Register Face page.</p>
             </div>
         </main>
     </div>
@@ -173,26 +171,6 @@
             <div class="dialog-actions">
                 <button class="button button-soft" type="button" data-close-dialog>Cancel</button>
                 <button class="button button-danger" type="button" id="suspendConfirm">Suspend account</button>
-            </div>
-        </div>
-    </dialog>
-
-    <dialog class="admin-dialog um-dialog" id="importDialog" aria-labelledby="importHeading">
-        <div class="dialog-head">
-            <div><span class="section-kicker">BULK IMPORT</span><h2 id="importHeading">Import students</h2><p>Upload or paste a JSON or CSV list. Nothing is saved until you confirm.</p></div>
-            <button class="dialog-close" type="button" data-close-dialog aria-label="Close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button>
-        </div>
-        <div class="um-body">
-            <label class="field-group" for="importFile"><span>Choose a file (.json or .csv, up to 1 MB)</span><span class="field-control um-file"><input id="importFile" type="file" accept=".json,.csv,application/json,text/csv"></span></label>
-            <label class="field-group" for="importText"><span>Or paste data</span><span class="field-control textarea-control"><textarea id="importText" spellcheck="false" placeholder='CSV: name,id,department,email&#10;JSON: [{"name":"...","id":"20231234","department":"..."}]'></textarea></span></label>
-            <div class="um-import-tools">
-                <button class="button button-soft" type="button" id="importPreview">Preview import</button>
-                <button class="text-button" type="button" id="importSample">Load sample data</button>
-            </div>
-            <div class="um-result" id="importResult" hidden></div>
-            <div class="dialog-actions">
-                <button class="button button-soft" type="button" data-close-dialog>Cancel</button>
-                <button class="button button-primary" type="button" id="importConfirm" disabled>Import students</button>
             </div>
         </div>
     </dialog>

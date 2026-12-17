@@ -50,6 +50,7 @@ $_SESSION['university_id'] = $sid;
 $_SESSION['full_name']     = $name;
 $_SESSION['role']          = 'student';
 $_SESSION['department']    = $dept;
+$_SESSION['student_id'] = $id;
 
 out(['success' => true, 'redirect' => 'RegFace.html', 'user' => [
     'id' => $id, 'university_id' => $sid, 'full_name' => $name, 'email' => $email,

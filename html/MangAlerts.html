@@ -13,7 +13,6 @@
     <link rel="stylesheet" href="../css/CampusPages.css">
     <link rel="stylesheet" href="../css/AdminPages.css">
     <link rel="stylesheet" href="../css/MangAlerts.css">
-    <script src="../js/Logout.js" defer></script>
 </head>
 <body class="campus-page admin-page" data-page="admin-alerts">
     <div class="campus-shell">
@@ -104,7 +103,7 @@
 
                     <section class="panel records-panel" aria-labelledby="sentHeading">
                         <div class="panel-heading">
-                            <div><h2 id="sentHeading">Recent broadcasts</h2><p>Saved in this browser</p></div>
+                            <div><h2 id="sentHeading">Recent broadcasts</h2><p>Saved in the database</p></div>
                         </div>
                         <ul class="plain-list" id="sentList"></ul>
                         <div class="empty-state" id="sentEmpty" hidden><span class="empty-icon">▤</span><h3>Nothing sent yet</h3><p>Broadcasts you send will be listed here.</p></div>
@@ -145,10 +144,10 @@
                         </table>
                     </div>
                     <div class="empty-state" id="logEmpty" hidden><span class="empty-icon">⌕</span><h3>No events found</h3><p>Try another filter or clear your search.</p></div>
-                    <div class="table-footer"><span id="logFooter">Showing 0 of 0 events</span><span class="footer-note"><span class="tiny-dot blue"></span>Live events are simulated in this demo</span></div>
+                    <div class="table-footer"><span id="logFooter">Showing 0 of 0 events</span><span class="footer-note"><span class="tiny-dot blue"></span>Events are recorded automatically</span></div>
                 </section>
 
-                <p class="demo-note"><span>ⓘ</span> Broadcasts are saved in this browser and appear in the student portal through localStorage. A real deployment needs a university backend to reach every student.</p>
+                <p class="demo-note"><span>ⓘ</span> Broadcasts and alerts are saved in the database. Every student sees a broadcast in their Alerts page.</p>
             </div>
         </main>
     </div>

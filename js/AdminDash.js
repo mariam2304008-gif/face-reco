@@ -1,4 +1,4 @@
-// CampusLens admin dashboard overview. Needs AdminShared.js loaded first.
+// CampusLens admin dashboard overview. Needs AdminShared.js loaded first. All data comes from api/admin.php.
 (function () {
     'use strict';
 
@@ -7,6 +7,7 @@
 
     var escapeHTML = A.escapeHTML;
     var toastTimer = null;
+    var data = null;
 
     function byId(id) { return document.getElementById(id); }
 
@@ -21,26 +22,25 @@
     /* ---------- summary cards ---------- */
 
     function renderStats() {
-        var now = Date.now();
-        var day = A.getDayStats(new Date());
-        var pending = A.getPendingStats(now);
-        var health = A.getHealth(now);
+        var today = data.today;
+        var pending = data.pending;
+        var health = data.health;
 
-        byId('statClasses').textContent = String(day.total);
-        byId('statClassesFoot').textContent = day.active.length + ' in session now · ' + day.completed + ' completed';
+        byId('statClasses').textContent = String(today.totalClasses);
+        byId('statClassesFoot').textContent = today.activeClasses + ' in session now · ' + today.completedClasses + ' completed';
 
         var rateValue = byId('statRate');
         var rateTrack = byId('statRateTrack');
         var rateFoot = byId('statRateFoot');
-        if (day.enrolled === 0) {
+        if (today.attendanceRate === null) {
             rateValue.textContent = '—';
             rateTrack.style.width = '0%';
             rateFoot.textContent = 'No classes have started yet';
         } else {
-            var rate = Math.round((day.present / day.enrolled) * 100);
+            var rate = Math.round(today.attendanceRate);
             rateValue.innerHTML = rate + '<span class="value-percent">%</span>';
             rateTrack.style.width = rate + '%';
-            rateFoot.textContent = rate >= 85 ? 'Above the 85% requirement' : 'Below the 85% requirement';
+            rateFoot.textContent = rate >= today.requirement ? 'Above the ' + today.requirement + '% requirement' : 'Below the ' + today.requirement + '% requirement';
         }
 
         byId('statPending').textContent = String(pending.count).padStart(2, '0');
@@ -52,12 +52,12 @@
         } else if (pending.warning > 0) {
             pendingFoot.innerHTML = '<span class="sla-pill warning">' + pending.warning + ' nearing SLA</span>';
         } else {
-            pendingFoot.innerHTML = '<span class="tiny-dot green"></span>All within the ' + A.SLA_HOURS + '-hour SLA';
+            pendingFoot.innerHTML = '<span class="tiny-dot green"></span>All within the ' + pending.slaHours + '-hour SLA';
         }
 
         byId('statHealth').innerHTML = '<span class="health-dot state-' + escapeHTML(health.state) + '"></span>' + escapeHTML(health.label);
         var healthFoot = byId('statHealthFoot');
-        healthFoot.textContent = health.online + '/' + health.total + ' cameras online · ' + health.latency + ' ms';
+        healthFoot.textContent = health.online + '/' + health.total + ' cameras online';
         healthFoot.title = health.offlineRooms.length ? 'Offline: ' + health.offlineRooms.join(', ') : 'All cameras online';
 
         var urgent = pending.breached + pending.warning;
@@ -71,31 +71,24 @@
     /* ---------- active classes right now ---------- */
 
     function renderActiveClasses() {
-        var date = new Date();
-        var day = A.getDayStats(date);
-        var rowsElement = byId('activeRows');
-        var emptyElement = byId('activeEmpty');
-
-        rowsElement.innerHTML = day.active.map(function (course) {
-            var present = A.presentCount(course, date);
-            var percent = Math.round((present / course.enrolled) * 100);
-            var minutesLeft = Math.max(0, Math.round(A.toMinutes(course.end) - A.minutesNow(date)));
+        var active = data.activeClasses;
+        byId('activeRows').innerHTML = active.map(function (course) {
             return '<tr>' +
                 '<td class="course-cell"><strong><span class="code-chip">' + escapeHTML(course.code) + '</span>' + escapeHTML(course.name) + '</strong><small>' + escapeHTML(course.instructor) + '</small></td>' +
                 '<td>' + escapeHTML(course.room) + '</td>' +
-                '<td class="time-cell">' + escapeHTML(A.formatClock(course.start)) + ' – ' + escapeHTML(A.formatClock(course.end)) + '<small class="cell-note">Ends in ' + minutesLeft + ' min</small></td>' +
-                '<td><div class="attend-cell"><strong class="time-cell">' + present + ' / ' + course.enrolled + '</strong>' +
-                '<span class="mini-track' + (percent < 85 ? ' low' : '') + '"><span style="width:' + percent + '%"></span></span><small>' + percent + '%</small></div></td>' +
+                '<td class="time-cell">' + escapeHTML(A.formatClock(course.start)) + ' – ' + escapeHTML(A.formatClock(course.end)) + '<small class="cell-note">Ends in ' + course.minutesLeft + ' min</small></td>' +
+                '<td><div class="attend-cell"><strong class="time-cell">' + course.present + ' / ' + course.rostered + '</strong>' +
+                '<span class="mini-track' + (course.percent < 85 ? ' low' : '') + '"><span style="width:' + course.percent + '%"></span></span><small>' + course.percent + '%</small></div></td>' +
                 '<td><a class="feed-btn" href="MarkAtt.html?course=' + encodeURIComponent(course.code) + '"><span class="live-pulse"></span>View live feed</a></td>' +
                 '</tr>';
         }).join('');
 
-        byId('activeCountPill').textContent = day.active.length + ' in session';
-        byId('activeTableWrap').hidden = day.active.length === 0;
-        emptyElement.hidden = day.active.length > 0;
+        byId('activeCountPill').textContent = active.length + ' in session';
+        byId('activeTableWrap').hidden = active.length === 0;
+        byId('activeEmpty').hidden = active.length > 0;
 
-        if (day.active.length === 0) {
-            var next = day.upcoming[0];
+        if (active.length === 0) {
+            var next = data.nextClass;
             byId('activeEmptyText').textContent = next
                 ? 'Next up: ' + next.name + ' (' + next.code + ') starts at ' + A.formatClock(next.start) + ' in ' + next.room + '.'
                 : 'All of today\u2019s classes have finished.';
@@ -105,72 +98,52 @@
     /* ---------- SLA watchlist and system activity ---------- */
 
     function renderSlaWatch() {
-        var pending = A.getPendingStats(Date.now());
-        var list = byId('slaList');
-        var empty = byId('slaEmpty');
-
-        list.innerHTML = pending.items.slice(0, 4).map(function (item) {
-            var request = item.request;
-            var name = A.studentOf(request);
+        var items = data.slaWatchlist;
+        byId('slaList').innerHTML = items.map(function (item) {
+            var remaining = item.sla.remainingSeconds * 1000;
             var label = item.sla.state === 'breached'
-                ? 'Breached ' + A.formatDuration(item.sla.remaining) + ' ago'
-                : A.formatDuration(item.sla.remaining) + ' left';
-            return '<li><a class="sla-item" href="AdminCorr.html?id=' + encodeURIComponent(request.id) + '">' +
-                '<span class="sla-avatar">' + escapeHTML(A.initialsOf(name)) + '</span>' +
-                '<span class="sla-copy"><strong>' + escapeHTML(name) + '</strong><small>' + escapeHTML(request.course) + ' · ' + escapeHTML(A.formatShortDate(request.date)) + ' → ' + escapeHTML(request.requestedStatus) + '</small></span>' +
+                ? 'Breached ' + A.formatDuration(remaining) + ' ago'
+                : A.formatDuration(remaining) + ' left';
+            return '<li><a class="sla-item" href="AdminCorr.html?id=' + encodeURIComponent(item.id) + '">' +
+                '<span class="sla-avatar">' + escapeHTML(A.initialsOf(item.student)) + '</span>' +
+                '<span class="sla-copy"><strong>' + escapeHTML(item.student) + '</strong><small>' + escapeHTML(item.course) + ' · ' + escapeHTML(A.formatShortDate(item.date)) + ' → ' + escapeHTML(item.requestedStatus) + '</small></span>' +
                 '<span class="sla-pill ' + escapeHTML(item.sla.state) + '">' + escapeHTML(label) + '</span></a></li>';
         }).join('');
-
-        empty.hidden = pending.count > 0;
-        byId('slaCountPill').textContent = pending.count + ' pending';
+        byId('slaEmpty').hidden = data.pending.count > 0;
+        byId('slaCountPill').textContent = data.pending.count + ' pending';
     }
 
     function renderActivity() {
-        byId('activityList').innerHTML = A.getLogs().slice(0, 6).map(function (log) {
+        byId('activityList').innerHTML = data.activity.map(function (log) {
             return '<li class="activity-item"><span class="activity-dot level-' + escapeHTML(log.level) + '"></span>' +
-                '<span class="activity-copy"><strong>' + escapeHTML(log.message) + '</strong><small>' + escapeHTML(log.source) + ' · ' + escapeHTML(A.timeAgo(log.time)) + '</small></span></li>';
+                '<span class="activity-copy"><strong>' + escapeHTML(log.message) + '</strong><small>' + escapeHTML(log.source) + ' · ' + escapeHTML(A.timeAgo(A.at(log.ageSeconds))) + '</small></span></li>';
         }).join('');
     }
 
     function renderAll() {
+        if (!data) return;
         renderStats();
         renderActiveClasses();
         renderSlaWatch();
         renderActivity();
     }
 
-    /* ---------- quick action: export CSV ---------- */
-
-    function csvCell(value) {
-        var text = String(value == null ? '' : value);
-        if (/^[=+\-@\t\r]/.test(text)) text = "'" + text;   // stop spreadsheet formula injection
-        return '"' + text.replace(/"/g, '""') + '"';
-    }
-
-    function exportCsv() {
-        var date = new Date();
-        var header = ['Date', 'Course Code', 'Course', 'Room', 'Instructor', 'Start', 'End', 'Status', 'Enrolled', 'Present', 'Attendance %'];
-        var rows = A.getCourses().map(function (course) {
-            var state = A.sessionState(course, date);
-            var present = A.presentCount(course, date);
-            return [A.localDateValue(), course.code, course.name, course.room, course.instructor, course.start, course.end, state,
-                course.enrolled, present, state === 'upcoming' ? '' : Math.round((present / course.enrolled) * 1000) / 10];
+    function load() {
+        return A.get('dashboard').then(function (payload) {
+            data = payload;
+            renderAll();
+        }).catch(function (error) {
+            byId('liveSyncLabel').textContent = 'Could not refresh · ' + error.message;
         });
-        var csv = '\ufeff' + [header].concat(rows).map(function (row) { return row.map(csvCell).join(','); }).join('\r\n');
-        var blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
-        var url = URL.createObjectURL(blob);
-        var link = document.createElement('a');
-        link.href = url;
-        link.download = 'campuslens-attendance-' + A.localDateValue() + '.csv';
-        document.body.appendChild(link);
-        link.click();
-        link.remove();
-        setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
-
-        A.addLog('info', 'Reports', 'Daily attendance CSV exported (' + rows.length + ' sessions)');
-        renderActivity();
-        showToast('Attendance CSV downloaded (' + rows.length + ' sessions).');
     }
+
+    /* ---------- quick action: export CSV (generated by the server) ---------- */
+
+    byId('actionExport').addEventListener('click', function () {
+        A.download('export-attendance', { date: A.localDateValue() });
+        showToast('Attendance CSV downloading…');
+        setTimeout(load, 1500);   // the export is written to the activity log
+    });
 
     /* ---------- quick action: broadcast announcement ---------- */
 
@@ -207,14 +180,11 @@
     }
 
     byId('actionBroadcast').addEventListener('click', openBroadcast);
-    byId('actionExport').addEventListener('click', exportCsv);
     document.querySelectorAll('[data-close-dialog]').forEach(function (button) {
         button.addEventListener('click', closeBroadcast);
     });
-
-    // Clicking the dim backdrop closes the dialog.
     dialog.addEventListener('click', function (event) {
-        if (event.target === dialog) closeBroadcast();
+        if (event.target === dialog) closeBroadcast();   // click on the dim backdrop
     });
 
     messageInput.addEventListener('input', function () {
@@ -246,15 +216,22 @@
             return;
         }
 
-        A.publishAnnouncement({ title: title, message: message, priority: priorityInput.value });
-        closeBroadcast();
-        renderActivity();
-        showToast('Announcement sent. Students will see it in their Alerts.');
+        var submit = form.querySelector('[type="submit"]');
+        if (submit) submit.disabled = true;
+        A.post('announce', { title: title, message: message, priority: priorityInput.value }).then(function () {
+            closeBroadcast();
+            showToast('Announcement sent. Students will see it in their Alerts.');
+            return load();
+        }).catch(function (error) {
+            if (error.field === 'title') setBroadcastError(titleInput, error.message);
+            else if (error.field === 'message') setBroadcastError(messageInput, error.message);
+            else showToast(error.message);
+        }).then(function () { if (submit) submit.disabled = false; });
     });
 
     /* ---------- start ---------- */
 
     A.init();
-    A.onChange(renderAll);
-    renderAll();
+    A.onChange(load);
+    load();
 }());

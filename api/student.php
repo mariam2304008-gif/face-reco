@@ -62,9 +62,16 @@ try {
         respond(200,['success'=>true,'data'=>['updated'=>$q->rowCount(),'broadcastReadState'=>'shared; requires approved schema addition for per-student read state']]);
     }
     if ($method==='GET' && $action==='requests') {
-        $q=$db->prepare("SELECT cr.id,cr.student_id AS studentId,u.full_name AS student,cr.course_id AS courseId,cr.requested_status AS requestedStatus,cr.reason,cr.status,cr.submitted_at AS submittedAt,NULL AS resolvedAt,NULL AS resolvedById,NULL AS resolvedBy,NULL AS reviewNote,c.name AS course,cr.session_date AS date FROM correction_requests cr JOIN users u ON u.id=cr.student_id JOIN courses c ON c.id=cr.course_id WHERE cr.student_id=? ORDER BY cr.submitted_at DESC,cr.id DESC");
+        $q=$db->prepare("SELECT cr.id,cr.student_id AS studentId,u.full_name AS student,cr.course_id AS courseId,cr.requested_status AS requestedStatus,cr.reason,cr.status,UNIX_TIMESTAMP(cr.submitted_at)*1000 AS submittedAt,UNIX_TIMESTAMP(cr.resolved_at)*1000 AS resolvedAt,cr.resolved_by AS resolvedById,rv.full_name AS resolvedBy,cr.review_note AS reviewNote,c.name AS course,cr.session_date AS date FROM correction_requests cr JOIN users u ON u.id=cr.student_id JOIN courses c ON c.id=cr.course_id LEFT JOIN users rv ON rv.id=cr.resolved_by WHERE cr.student_id=? ORDER BY cr.submitted_at DESC,cr.id DESC");
         $q->execute([(int)$studentId]);
-        $rows=array_map(static function(array $r):array { $ts=strtotime($r['submittedAt']); $detail='Submitted '.date('F j, Y',$ts).' · Waiting for instructor review.'; return ['id'=>(int)$r['id'],'studentId'=>(string)$r['studentId'],'student'=>$r['student'],'courseId'=>(int)$r['courseId'],'course'=>$r['course'],'date'=>$r['date'],'requestedStatus'=>$r['requestedStatus'],'reason'=>$r['reason'],'status'=>$r['status'],'submittedAt'=>$ts*1000,'resolvedAt'=>null,'resolvedBy'=>null,'reviewNote'=>null,'detail'=>$detail]; },$q->fetchAll());
+        $rows=array_map(static function(array $r):array {
+            $submitted=(int)($r['submittedAt']/1000);
+            $note=$r['reviewNote']!==null && trim((string)$r['reviewNote'])!=='' ? ' Note: '.$r['reviewNote'] : '';
+            if ($r['status']==='approved') { $detail='Approved '.date('F j, Y',(int)($r['resolvedAt']/1000)).' · Your attendance record was updated to '.$r['requestedStatus'].'.'.$note; }
+            elseif ($r['status']==='rejected') { $detail='Reviewed '.date('F j, Y',(int)($r['resolvedAt']/1000)).' · The instructor could not confirm attendance for this session.'.$note; }
+            else { $detail='Submitted '.date('F j, Y',$submitted).' · Waiting for instructor review.'; }
+            return ['id'=>(int)$r['id'],'studentId'=>(string)$r['studentId'],'student'=>$r['student'],'courseId'=>(int)$r['courseId'],'course'=>$r['course'],'date'=>$r['date'],'requestedStatus'=>$r['requestedStatus'],'reason'=>$r['reason'],'status'=>$r['status'],'submittedAt'=>(int)$r['submittedAt'],'resolvedAt'=>$r['resolvedAt']!==null?(int)$r['resolvedAt']:null,'resolvedBy'=>$r['resolvedBy'],'reviewNote'=>$r['reviewNote'],'detail'=>$detail];
+        },$q->fetchAll());
         respond(200,['success'=>true,'data'=>['requests'=>$rows]]);
     }
     if ($method==='GET' && $action==='courses') {

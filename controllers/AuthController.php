@@ -66,6 +66,8 @@ class AuthController {
         $_SESSION['role']          = $user['role'];
         $_SESSION['department']    = $user['department'];
 
+        if ($user['role'] === 'student') { $_SESSION['student_id'] = (int)$user['id']; }
+
         $this->userModel->updateLastActive((int)$user['id']);
 
         return [

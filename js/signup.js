@@ -1,6 +1,4 @@
-
-
-    document.querySelectorAll('.toggle-pass').forEach(function (btn) {
+document.querySelectorAll('.toggle-pass').forEach(function (btn) {
             btn.addEventListener('click', function () {
                 var input = document.getElementById(btn.dataset.target);
                 var show = input.type === 'password';
@@ -124,8 +122,6 @@ form.addEventListener('submit', async function (e) {
             return;
         }
 
-        // Same storage key the login page uses
-        localStorage.setItem('campusLensCurrentUser', JSON.stringify(data.user));
         window.location.href = data.redirect;
     } catch (err) {
         showError(document.getElementById('email'), 'Server connection error. Make sure XAMPP Apache is running.');

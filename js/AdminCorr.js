@@ -1,5 +1,5 @@
 // CampusLens admin: correction requests with SLA tracking. Needs AdminShared.js loaded first.
-// Reads and writes the same localStorage list the student portal uses ('campusLensDemoRequests').
+// Requests, reviews and student notifications live in the database (api/admin.php).
 (function () {
     'use strict';
 
@@ -8,16 +8,10 @@
 
     var esc = A.escapeHTML;
     var HOUR = 3600000;
-
-    // The student portal does not store IDs yet, so the admin side looks them up by name.
-    var STUDENT_IDS = {
-        'Ahmed Mohamed': '20230417',
-        'Sara Khaled': '20230562',
-        'Omar Hassan': '20230188',
-        'Mariam Adel': '20230731'
-    };
     var STATE_LABELS = { ok: 'On Track', warning: 'Due Soon', breached: 'SLA Breached' };
 
+    var requests = [];          // rows from the server, newest data from the last refresh
+    var loaded = false;
     var activeFilter = 'all';
     var searchText = '';
     var openId = null;
@@ -42,15 +36,6 @@
         return text.charAt(0).toUpperCase() + text.slice(1);
     }
 
-    function studentIdOf(request) {
-        if (request.studentId) return String(request.studentId);
-        var name = A.studentOf(request);
-        if (STUDENT_IDS[name]) return STUDENT_IDS[name];
-        var sum = 0;
-        for (var i = 0; i < name.length; i += 1) sum = (sum * 31 + name.charCodeAt(i)) % 10000;
-        return '2023' + String(sum).padStart(4, '0');
-    }
-
     function slaPill(state) {
         return '<span class="sla-pill ' + esc(state) + '">' + esc(STATE_LABELS[state]) + '</span>';
     }
@@ -67,15 +52,17 @@
 
     /* ---------- data ---------- */
 
+    // SLA from the moment the server said the request was submitted (see A.at in AdminShared.js).
+    function slaOf(submitted, now) {
+        var remaining = A.SLA_HOURS * HOUR - (now - submitted);
+        return { remaining: remaining, state: remaining < 0 ? 'breached' : (remaining <= 24 * HOUR ? 'warning' : 'ok') };
+    }
+
     function buildRows(now) {
-        var rows = A.getRequests().map(function (request) {
+        var rows = requests.map(function (request) {
             var pending = request.status === 'pending';
-            return {
-                request: request,
-                pending: pending,
-                submitted: A.submittedAtOf(request),
-                sla: pending ? A.slaInfo(request, now) : null
-            };
+            var submitted = request.submittedAtLocal;
+            return { request: request, pending: pending, submitted: submitted, sla: pending ? slaOf(submitted, now) : null };
         });
         rows.sort(function (a, b) {
             if (a.pending !== b.pending) return a.pending ? -1 : 1;
@@ -94,13 +81,14 @@
 
     function matchesSearch(row) {
         if (!searchText) return true;
-        var haystack = (A.studentOf(row.request) + ' ' + studentIdOf(row.request) + ' ' + row.request.course).toLowerCase();
+        var haystack = (row.request.student + ' ' + row.request.studentId + ' ' + row.request.course).toLowerCase();
         return haystack.indexOf(searchText) !== -1;
     }
 
     /* ---------- rendering ---------- */
 
     function render() {
+        if (!loaded) return;
         var now = Date.now();
         var rows = buildRows(now);
         var pendingRows = rows.filter(function (row) { return row.pending; });
@@ -132,27 +120,24 @@
 
         byId('requestRows').innerHTML = visible.map(function (row) {
             var request = row.request;
-            var name = A.studentOf(request);
-            var statusName = capitalize(request.status);
 
             var slaCell;
             if (row.pending) {
                 slaCell = slaPill(row.sla.state) + '<small class="cell-note">' + esc(slaNote(row.sla)) + '</small>';
-            } else if (typeof request.resolvedAt === 'number') {
-                var took = request.resolvedAt - row.submitted;
-                var met = took <= A.SLA_HOURS * HOUR;
-                slaCell = '<span class="sla-pill ' + (met ? 'ok' : 'breached') + '">' + (met ? 'Met SLA' : 'Missed SLA') + '</span>' +
+            } else if (request.resolvedInSeconds !== null) {
+                var took = request.resolvedInSeconds * 1000;
+                slaCell = '<span class="sla-pill ' + (request.slaMet ? 'ok' : 'breached') + '">' + (request.slaMet ? 'Met SLA' : 'Missed SLA') + '</span>' +
                     '<small class="cell-note">Resolved in ' + esc(A.formatDuration(took)) + '</small>';
             } else {
                 slaCell = '<small class="cell-note">Not tracked</small>';
             }
 
             return '<tr>' +
-                '<td class="course-cell"><strong>' + esc(name) + '</strong><small>ID ' + esc(studentIdOf(request)) + '</small></td>' +
+                '<td class="course-cell"><strong>' + esc(request.student) + '</strong><small>ID ' + esc(request.studentId) + '</small></td>' +
                 '<td class="course-cell"><strong>' + esc(request.course) + '</strong><small>Class on ' + esc(A.formatShortDate(request.date)) + '</small></td>' +
                 '<td>' + requestedBadge(request.requestedStatus) + '</td>' +
                 '<td class="date-cell">' + esc(A.formatDateTime(row.submitted)) + '<small>' + esc(A.formatDuration(now - row.submitted)) + ' ago</small></td>' +
-                '<td><span class="request-status ' + esc(request.status) + '">' + esc(statusName) + '</span></td>' +
+                '<td><span class="request-status ' + esc(request.status) + '">' + esc(capitalize(request.status)) + '</span></td>' +
                 '<td>' + slaCell + '</td>' +
                 '<td><button class="feed-btn" type="button" data-review="' + esc(request.id) + '">' + (row.pending ? 'Review' : 'View') + '</button></td>' +
                 '</tr>';
@@ -164,6 +149,21 @@
         byId('liveSyncLabel').textContent = 'Live · updated ' + new Date().toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
     }
 
+    function load() {
+        return A.get('corrections').then(function (payload) {
+            requests = payload.requests.map(function (request) {
+                request.submittedAtLocal = A.at(request.ageSeconds);
+                return request;
+            });
+            loaded = true;
+            render();
+            // keep an open review dialog honest if someone else resolved the request meanwhile
+            if (openId !== null && !dialog.open) openId = null;
+        }).catch(function (error) {
+            byId('liveSyncLabel').textContent = 'Could not refresh · ' + error.message;
+        });
+    }
+
     /* ---------- review dialog ---------- */
 
     var dialog = byId('reviewDialog');
@@ -172,6 +172,12 @@
     function clearNoteError() {
         noteInput.closest('.field-control').classList.remove('has-error');
         noteInput.closest('.field-control').querySelector('.field-error').textContent = '';
+    }
+
+    function setNoteError(message) {
+        noteInput.closest('.field-control').classList.add('has-error');
+        noteInput.closest('.field-control').querySelector('.field-error').textContent = message;
+        noteInput.focus();
     }
 
     function findRow(id) {
@@ -186,18 +192,17 @@
         var row = findRow(id);
         if (!row) return;
         var request = row.request;
-        var name = A.studentOf(request);
         var now = Date.now();
         openId = String(request.id);
 
         byId('reviewKicker').textContent = row.pending ? 'REVIEW REQUEST' : 'REQUEST DETAILS';
-        byId('reviewHeading').textContent = name;
+        byId('reviewHeading').textContent = request.student;
         byId('reviewSub').textContent = request.course + ' · ' + A.formatShortDate(request.date);
 
         var requestedDot = { present: 'present-dot', late: 'late-dot', absent: 'absent-dot' }[String(request.requestedStatus).toLowerCase()] || 'present-dot';
         var items = [
-            ['Student', esc(name)],
-            ['Student ID', '<span class="mono">' + esc(studentIdOf(request)) + '</span>'],
+            ['Student', esc(request.student)],
+            ['Student ID', '<span class="mono">' + esc(request.studentId) + '</span>'],
             ['Course', esc(request.course)],
             ['Class date', esc(longDate(new Date(request.date + 'T12:00:00').getTime()))],
             ['Requested status', '<span class="choice-dot ' + requestedDot + '"></span>' + esc(request.requestedStatus)],
@@ -210,9 +215,8 @@
 
         var slaBox = byId('reviewSla');
         var outcomeBox = byId('reviewOutcome');
-        var pending = row.pending;
 
-        if (pending) {
+        if (row.pending) {
             slaBox.innerHTML = slaPill(row.sla.state) +
                 '<span class="review-sla-text">Submitted ' + esc(A.formatDuration(now - row.submitted)) + ' ago. ' + esc(slaNote(row.sla)) + '.</span>';
             slaBox.hidden = false;
@@ -221,16 +225,18 @@
             slaBox.hidden = true;
             var approved = request.status === 'approved';
             var by = request.resolvedBy ? ' by ' + esc(request.resolvedBy) : '';
-            var when = typeof request.resolvedAt === 'number' ? ' on ' + esc(A.formatDateTime(request.resolvedAt)) : '';
+            var when = request.resolvedAt ? ' on ' + esc(A.formatDateTime(request.resolvedAt)) : '';
             outcomeBox.className = 'outcome-box ' + request.status;
             outcomeBox.innerHTML = '<strong>' + (approved ? 'Approved' : 'Rejected') + by + when + '</strong>' +
-                '<p>' + esc(request.reviewNote || request.detail || '') + '</p>';
+                '<p>' + esc(request.reviewNote || (approved ? 'The attendance record was updated.' : 'No note was left.')) + '</p>';
             outcomeBox.hidden = false;
         }
 
-        byId('noteField').hidden = !pending;
-        byId('approveBtn').hidden = !pending;
-        byId('rejectBtn').hidden = !pending;
+        byId('noteField').hidden = !row.pending;
+        byId('approveBtn').hidden = !row.pending;
+        byId('rejectBtn').hidden = !row.pending;
+        byId('approveBtn').disabled = false;
+        byId('rejectBtn').disabled = false;
         noteInput.value = '';
         byId('noteCount').textContent = '0';
         clearNoteError();
@@ -260,83 +266,35 @@
         clearNoteError();
     });
 
-    /* ---------- approve / reject ---------- */
-
-    // Re-reads storage so a request already handled elsewhere is never overwritten.
-    function resolveRequest(id, decision, note) {
-        var list = A.readSavedList(A.KEYS.requests, []);
-        var target = null;
-        list.forEach(function (request) {
-            if (String(request.id) === String(id)) target = request;
-        });
-        if (!target || target.status !== 'pending') return null;
-
-        var now = Date.now();
-        var approved = decision === 'approved';
-        var name = A.studentOf(target);
-
-        target.status = decision;
-        target.resolvedAt = now;
-        target.resolvedBy = 'Dr. Admin';
-        target.reviewNote = note;
-        // "detail" is what the student sees under "View details" on their Correction requests page.
-        target.detail = approved
-            ? 'Approved ' + longDate(now) + ' · Your attendance record was updated to ' + target.requestedStatus + '.' + (note ? ' Note: ' + note : '')
-            : 'Reviewed ' + longDate(now) + ' · The instructor could not confirm attendance for this session. Note: ' + note;
-        A.saveList(A.KEYS.requests, list);
-
-        // The admin alerts that were raised for this request are now handled.
-        var adminAlerts = A.readSavedList(A.KEYS.adminAlerts, []);
-        adminAlerts.forEach(function (alert) {
-            if (alert.refId === 'req-' + id || alert.refId === 'sla-' + id) alert.unread = false;
-        });
-        A.saveList(A.KEYS.adminAlerts, adminAlerts);
-
-        // Student inbox: the demo student portal only has one inbox (Ahmed Mohamed).
-        var delivered = false;
-        if (name === A.STUDENT_NAME) {
-            var classDay = longDate(new Date(target.date + 'T12:00:00').getTime());
-            A.pushStudentAlert({
-                type: approved ? 'approved' : 'absent',
-                title: approved ? 'Correction request approved' : 'Correction request rejected',
-                message: approved
-                    ? 'Your attendance correction for ' + target.course + ' on ' + classDay + ' was approved. Your record now shows ' + target.requestedStatus + '.'
-                    : 'Your attendance correction for ' + target.course + ' on ' + classDay + ' was not approved. Instructor note: ' + note,
-                tag: target.course,
-                action: approved ? 'History' : 'Correction request'
-            });
-            delivered = true;
-        }
-
-        A.addLog(approved ? 'success' : 'warn', 'Corrections',
-            name + '\u2019s request for ' + target.course + ' ' + (approved ? 'approved' : 'rejected') + (delivered ? ' · student notified' : ''));
-
-        return { request: target, delivered: delivered, name: name };
-    }
+    /* ---------- approve / reject (the server applies the change and notifies the student) ---------- */
 
     function submitDecision(decision) {
         clearNoteError();
         var note = noteInput.value.trim();
         if (decision === 'rejected' && note.length < 5) {
-            noteInput.closest('.field-control').classList.add('has-error');
-            noteInput.closest('.field-control').querySelector('.field-error').textContent = 'Add a short reason for the student (at least 5 characters).';
-            noteInput.focus();
+            setNoteError('Add a short reason for the student (at least 5 characters).');
             return;
         }
+        var id = openId;
+        byId('approveBtn').disabled = true;
+        byId('rejectBtn').disabled = true;
 
-        var result = resolveRequest(openId, decision, note);
-        closeReview();
-        if (!result) {
-            showToast('That request was already resolved.');
-            A.notifyChange();
-            return;
-        }
-
-        var verb = decision === 'approved' ? 'Approved' : 'Rejected';
-        showToast(result.delivered
-            ? verb + ' ' + result.name + '\u2019s request. The student was notified in their Alerts.'
-            : verb + ' ' + result.name + '\u2019s request. This demo only has an inbox for ' + A.STUDENT_NAME + ', so no alert was delivered.');
-        A.notifyChange();   // re-renders this page and refreshes the sidebar badges
+        A.post('correction-resolve', { id: Number(id), decision: decision, note: note }).then(function (result) {
+            closeReview();
+            var verb = decision === 'approved' ? 'Approved' : 'Rejected';
+            showToast(verb + ' ' + result.request.student + '\u2019s request. The student was notified in their Alerts.');
+            return A.notifyChange();   // reloads this page's list and the sidebar badges
+        }).catch(function (error) {
+            if (error.status === 409) {
+                closeReview();
+                showToast('That request was already resolved.');
+                return A.notifyChange();
+            }
+            if (error.field === 'note') { setNoteError(error.message); }
+            else { closeReview(); showToast(error.message); }
+            byId('approveBtn').disabled = false;
+            byId('rejectBtn').disabled = false;
+        });
     }
 
     byId('approveBtn').addEventListener('click', function () { submitDecision('approved'); });
@@ -375,9 +333,9 @@
     if (['all', 'urgent', 'pending', 'resolved'].indexOf(filterParam) !== -1) activeFilter = filterParam;
 
     A.init();
-    A.onChange(render);
-    render();
-
-    var idParam = query.get('id');
-    if (idParam) openReview(idParam);   // used by the dashboard's SLA watchlist links
+    A.onChange(load);
+    load().then(function () {
+        var idParam = query.get('id');
+        if (idParam) openReview(idParam);   // used by the dashboard's SLA watchlist and the alert "Review" links
+    });
 }());

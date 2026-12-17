@@ -5,6 +5,7 @@
 
     var pageName = document.body.getAttribute('data-page');
     var studentApi = '../api/student.php';
+    var todayApi = '../api/student_today.php';   // dashboard + mark attendance
     var csrfToken = '';
 
     function api(action, options) {
@@ -12,7 +13,7 @@
         var headers = Object.assign({ 'Accept': 'application/json' }, options.headers || {});
         if (options.body) headers['Content-Type'] = 'application/json';
         if (options.method && options.method !== 'GET' && csrfToken) headers['X-CSRF-Token'] = csrfToken;
-        return fetch(studentApi + '?action=' + encodeURIComponent(action), {
+        return fetch((options.endpoint || studentApi) + '?action=' + encodeURIComponent(action), {
             method: options.method || 'GET', credentials: 'same-origin', headers: headers,
             body: options.body ? JSON.stringify(options.body) : undefined
         }).then(function (response) {
@@ -36,26 +37,6 @@
     function loadStudentApi() {
         return api('bootstrap').then(function (data) { csrfToken = data.csrfToken; return data; });
     }
-    var alertsStorageKey = 'campusLensDemoAlerts';
-    var requestsStorageKey = 'campusLensDemoRequests';
-
-    function readSavedList(key, fallback) {
-        try {
-            var savedItems = JSON.parse(localStorage.getItem(key));
-            return Array.isArray(savedItems) ? savedItems : fallback;
-        } catch (error) {
-            return fallback;
-        }
-    }
-
-    function saveList(key, items) {
-        try {
-            localStorage.setItem(key, JSON.stringify(items));
-        } catch (error) {
-            // The page still works for the current visit if storage is unavailable.
-        }
-    }
-
     function escapeHTML(value) {
         return String(value == null ? '' : value).replace(/[&<>"']/g, function (character) {
             var replacements = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
@@ -99,43 +80,39 @@
         return date.getFullYear() + '-' + month + '-' + day;
     }
 
-    // Demo data used by more than one student page (the dashboard reads all three lists).
-    var historyRecords = [
-        { date: '2026-10-16', course: 'Software Engineering', code: 'SWE 320', room: 'Hall NB2', checkIn: '09:02 AM', checkOut: '10:48 AM', status: 'present' },
-        { date: '2026-10-14', course: 'Database Systems', code: 'CS 305', room: 'Lab A14', checkIn: '11:08 AM', checkOut: '12:52 PM', status: 'late' },
-        { date: '2026-10-12', course: 'Computer Networks', code: 'CS 340', room: 'Hall C03', checkIn: '08:54 AM', checkOut: '10:35 AM', status: 'present' },
-        { date: '2026-10-10', course: 'Artificial Intelligence', code: 'AI 410', room: 'Hall NB1', checkIn: '01:02 PM', checkOut: '02:46 PM', status: 'present' },
-        { date: '2026-10-08', course: 'Data Structures', code: 'CS 220', room: 'Lab B06', checkIn: '—', checkOut: '—', status: 'absent' },
-        { date: '2026-10-06', course: 'Software Engineering', code: 'SWE 320', room: 'Hall NB2', checkIn: '08:57 AM', checkOut: '10:41 AM', status: 'present' },
-        { date: '2026-10-04', course: 'Database Systems', code: 'CS 305', room: 'Lab A14', checkIn: '11:01 AM', checkOut: '12:45 PM', status: 'present' },
-        { date: '2026-10-02', course: 'Computer Networks', code: 'CS 340', room: 'Hall C03', checkIn: '09:00 AM', checkOut: '10:42 AM', status: 'present' }
-    ];
+    // Data loaded from the database (api/student.php and api/student_today.php).
+    var historyRecords = [];
+    var todayClasses = [];                  // this student's classes today, with their attendance for today
+    var lateAfterMinutes = 10;              // from system_settings.late_cutoff
+    var faceInfo = { enrolled: true, enrolledAt: null };
+    var studentName = '';
+    var fetchedAt = Date.now();
+    var serverMinutesAtFetch = null;        // minutes since midnight on the SERVER clock when todayClasses was loaded
 
-    var defaultAlerts = [
-        { id: 1, type: 'late', title: 'Late check-in recorded', message: 'Your Database Systems attendance on October 14 was recorded at 11:08 AM. If this looks incorrect, you can request a review.', tag: 'Database Systems · CS 305', time: 'Oct 14 · 11:10 AM', unread: true, action: 'History' },
-        { id: 2, type: 'reminder', title: 'Class starts in 30 minutes', message: 'Software Engineering with Dr. Samir Hassan begins at 9:00 AM in Hall NB2. Have a great class.', tag: 'Software Engineering · SWE 320', time: 'Oct 16 · 8:30 AM', unread: true, action: 'History' },
-        { id: 3, type: 'absent', title: 'Attendance marked absent', message: 'You were marked absent for Data Structures on October 8. If you attended class, you can send a correction request.', tag: 'Data Structures · CS 220', time: 'Oct 8 · 10:50 AM', unread: true, action: 'Correction request' },
-        { id: 4, type: 'approved', title: 'Correction request approved', message: 'Your attendance correction for Computer Networks on September 28 has been approved by your instructor.', tag: 'Computer Networks · CS 340', time: 'Oct 1 · 2:15 PM', unread: false, action: 'History' },
-        { id: 5, type: 'info', title: 'Your weekly summary is ready', message: 'You attended 5 out of 6 scheduled classes last week. Your attendance rate is currently 90%.', tag: 'Weekly summary', time: 'Sep 29 · 9:00 AM', unread: false, action: 'History' },
-        { id: 6, type: 'reminder', title: 'Correction request received', message: 'Your request for Database Systems on September 24 is in review. We’ll let you know when it has been updated.', tag: 'Database Systems · CS 305', time: 'Sep 25 · 12:20 PM', unread: false, action: 'Correction request' }
-    ];
+    // "Now" on the server's clock, so class phases match what the database will decide.
+    function serverMinutesNow() {
+        if (serverMinutesAtFetch === null) {
+            var local = new Date();
+            return local.getHours() * 60 + local.getMinutes() + local.getSeconds() / 60;
+        }
+        return serverMinutesAtFetch + (Date.now() - fetchedAt) / 60000;
+    }
 
-    var defaultRequests = [
-        { id: 1, date: '2026-10-14', course: 'Database Systems', status: 'pending', requestedStatus: 'Present', reason: 'I arrived before the class began, but my scan did not register at the entrance.', detail: 'Submitted October 14, 2026 · Waiting for instructor review.' },
-        { id: 2, date: '2026-09-28', course: 'Computer Networks', status: 'approved', requestedStatus: 'Present', reason: 'The attendance system did not recognize my face during the first scan.', detail: 'Approved October 1, 2026 · Your attendance record was updated.' },
-        { id: 3, date: '2026-09-24', course: 'Database Systems', status: 'rejected', requestedStatus: 'Present', reason: 'I was present in the class, but I forgot to check the attendance result.', detail: 'Reviewed September 27, 2026 · The instructor could not confirm attendance for this session.' }
-    ];
+    function applyToday(data) {
+        todayClasses = data.classes || [];
+        lateAfterMinutes = data.lateAfterMinutes || 10;
+        faceInfo = { enrolled: Boolean(data.student && data.student.faceEnrolled), enrolledAt: data.student && data.student.faceEnrolledAt };
+        studentName = data.student ? data.student.name : '';
+        fetchedAt = Date.now();
+        if (data.serverTime) {
+            var parts = data.serverTime.split(':');
+            serverMinutesAtFetch = Number(parts[0]) * 60 + Number(parts[1]) + Number(parts[2] || 0) / 60;
+        }
+    }
 
-    // Today's timetable, used by the dashboard and Mark attendance.
-    // Same rooms, times and instructors as the admin portal's class list (AdminShared.js).
-    var todayClasses = [
-        { code: 'SWE 320', course: 'Software Engineering', room: 'Hall NB2', instructor: 'Dr. Samir Hassan', start: '09:00', end: '10:45', checkIn: '08:57' },
-        { code: 'CS 305', course: 'Database Systems', room: 'Lab A14', instructor: 'Dr. Karim Fathy', start: '11:00', end: '12:45', checkIn: '11:06' },
-        { code: 'AI 410', course: 'Artificial Intelligence', room: 'Hall NB1', instructor: 'Dr. Nadia Younes', start: '13:00', end: '14:45', checkIn: '12:56' }
-    ];
-    var lateAfterMinutes = 5;
-    var rosterStorageKey = 'campusLensAdminStudents';   // admin roster (UserMang.js), holds the face ID status
-    var studentId = '20230417';
+    function loadToday() {
+        return api('today', { endpoint: todayApi }).then(function (data) { applyToday(data); return data; });
+    }
 
     function minutesOf(timeText) {
         var parts = timeText.split(':');
@@ -162,15 +139,6 @@
         return 'active';
     }
 
-    // This student's row in the admin roster, or null if the admin portal has not saved one yet.
-    function studentRecord() {
-        var record = null;
-        readSavedList(rosterStorageKey, []).forEach(function (student) {
-            if (student && String(student.id) === studentId) record = student;
-        });
-        return record;
-    }
-
     function alertIcon(type) {
         var icons = {
             late: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>',
@@ -192,19 +160,13 @@
         sideNav.scrollLeft = activeNavLink.offsetLeft - sideNav.offsetLeft - (sideNav.clientWidth - activeNavLink.offsetWidth) / 2;
     }
 
+    // History, Alerts and Correction requests update the badge themselves; the other pages ask the database.
     var studentDataPage = ['history', 'alerts', 'corrections'].indexOf(pageName) !== -1;
-    var savedAlerts = studentDataPage ? null : readSavedList(alertsStorageKey, null);
-    var savedUnreadCount = studentDataPage ? 0 : (savedAlerts
-        ? savedAlerts.filter(function (alert) { return alert.unread; }).length
-        : 3);
-    updateUnreadBadges(savedUnreadCount);
-
-    
-    window.addEventListener('storage', function (event) {
-        if (event.key !== alertsStorageKey) return;
-        var latest = readSavedList(alertsStorageKey, null);
-        if (latest) updateUnreadBadges(latest.filter(function (alert) { return alert.unread; }).length);
-    });
+    if (!studentDataPage) {
+        loadStudentApi().then(function () { return api('notifications'); }).then(function (data) {
+            updateUnreadBadges(data.unreadCount || 0);
+        }).catch(function () { /* the page shows its own errors */ });
+    }
 
     if (pageName === 'history') {
         var searchInput = document.getElementById('historySearch');
@@ -493,19 +455,20 @@
     }
 
     if (pageName === 'dashboard') {
+        var requestsData = [];
+        var alertsData = [];
+
         // phase: upcoming / active / completed. status: present / late / absent, or null before the check-in.
         function classState(item, nowMinutes) {
             var phase = classPhase(item, nowMinutes);
-            var status = phase === 'completed' ? 'absent' : null;
-            if (nowMinutes >= minutesOf(item.checkIn)) {
-                status = minutesOf(item.checkIn) - minutesOf(item.start) > lateAfterMinutes ? 'late' : 'present';
-            }
+            var status = null;
+            if (item.checkIn) status = item.status === 'late' ? 'late' : 'present';
+            else if (phase === 'completed') status = 'absent';
             return { phase: phase, status: status };
         }
 
         function renderSchedule() {
-            var now = new Date();
-            var nowMinutes = now.getHours() * 60 + now.getMinutes() + now.getSeconds() / 60;
+            var nowMinutes = serverMinutesNow();
             var currentClass = null;
             var nextClass = null;
             var finishedCount = 0;
@@ -589,9 +552,7 @@
         }
 
         function renderRequests() {
-            var ownRequests = readSavedList(requestsStorageKey, defaultRequests).filter(function (request) {
-                return request && typeof request === 'object' && (!request.student || request.student === 'Ahmed Mohamed');
-            });
+            var ownRequests = requestsData;
             // Requests this student sent that a professor or admin has not approved or rejected yet.
             var pendingRequests = ownRequests.filter(function (request) { return request.status === 'pending'; });
             var statusIcons = { pending: 'late', approved: 'approved', rejected: 'absent' };
@@ -631,7 +592,7 @@
         }
 
         function renderAlerts() {
-            var latestAlerts = readSavedList(alertsStorageKey, defaultAlerts).filter(Boolean);
+            var latestAlerts = alertsData.filter(Boolean);
             var unreadCount = latestAlerts.filter(function (alert) { return alert.unread; }).length;
             var badge = document.getElementById('shortcutAlertsBadge');
             badge.textContent = String(unreadCount);
@@ -652,16 +613,15 @@
         }
 
         function renderFaceStatus() {
-            var record = studentRecord();
             var value = document.getElementById('statFace');
             var foot = document.getElementById('statFaceFoot');
-            if (record && record.faceStatus === 'pending') {
+            if (!faceInfo.enrolled) {
                 value.innerHTML = '<span class="face-dot is-pending"></span>Pending';
-                foot.textContent = record.scanRequestedAt ? 'New face scan requested' : 'Face scan not completed';
+                foot.textContent = 'Face scan not completed';
             } else {
                 value.innerHTML = '<span class="face-dot"></span>Enrolled';
-                foot.textContent = record && record.enrolledAt
-                    ? 'Check-ins active since ' + new Date(record.enrolledAt).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })
+                foot.textContent = faceInfo.enrolledAt
+                    ? 'Check-ins active since ' + new Date(faceInfo.enrolledAt).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })
                     : 'Face check-ins are active';
             }
         }
@@ -698,22 +658,30 @@
 
         document.getElementById('shortcutExport').addEventListener('click', downloadAttendance);
 
-        // Requests, alerts and the face ID status can change from the admin portal in another tab.
-        window.addEventListener('storage', function (event) {
-            if (event.key === null || [alertsStorageKey, requestsStorageKey, rosterStorageKey].indexOf(event.key) !== -1) renderDashboard();
-        });
-        // The Back button can restore this page from memory without running it again, so refresh the counts.
+        function loadDashboard() {
+            return loadStudentApi().then(function () {
+                return Promise.all([loadToday(), api('requests'), api('notifications'), api('history')]);
+            }).then(function (results) {
+                requestsData = results[1].requests || [];
+                alertsData = results[2].notifications || [];
+                historyRecords = results[3].records || [];
+                updateUnreadBadges(results[2].unreadCount || 0);
+                renderDashboard();
+            }).catch(function (error) {
+                document.getElementById('statClassesFoot').textContent = error.message || 'Could not load your dashboard.';
+            });
+        }
+
+        // Admin decisions, new alerts and check-ins are saved in the database: reload when the tab is shown again and every 30 seconds.
         window.addEventListener('pageshow', function (event) {
-            if (event.persisted) renderDashboard();
+            if (event.persisted) loadDashboard();
         });
-        setInterval(renderSchedule, 30000);
-        renderDashboard();
+        document.addEventListener('visibilitychange', function () { if (!document.hidden) loadDashboard(); });
+        setInterval(function () { if (!document.hidden) loadDashboard(); }, 30000);
+        loadDashboard();
     }
 
     if (pageName === 'attendance') {
-        // Check-ins made on this page: [{ date, code, course, student, checkIn, checkOut, status }], times in ms.
-        var checkinsStorageKey = 'campusLensDemoCheckins';
-        var studentName = 'Ahmed Mohamed';
         var classSelect = document.getElementById('classSelect');
         var cameraView = document.getElementById('cameraView');
         var video = document.getElementById('cameraVideo');
@@ -736,45 +704,31 @@
         var resetTimer = null;
         var frameCanvas = document.createElement('canvas');
 
-        function minutesNow() {
-            var now = new Date();
-            return now.getHours() * 60 + now.getMinutes() + now.getSeconds() / 60;
-        }
+        function minutesNow() { return serverMinutesNow(); }
 
-        function formatTime(timestamp) {
-            return new Date(timestamp).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
-        }
+        // times from the server are "HH:MM" strings
+        function formatTime(value) { return formatClock(value); }
 
-        function facePending() {
-            var record = studentRecord();
-            return Boolean(record && record.faceStatus === 'pending');
-        }
+        function facePending() { return !faceInfo.enrolled; }
 
-        function todaysEntries() {
-            var today = localDateValue();
-            return readSavedList(checkinsStorageKey, []).filter(function (entry) {
-                return entry && entry.date === today;
-            });
-        }
-
+        // An attendance entry exists once the database has a check-in time for this class today.
         function entryFor(code) {
-            return todaysEntries().filter(function (entry) { return entry.code === code; })[0] || null;
+            var item = todayClasses.filter(function (entry) { return entry.code === code; })[0];
+            if (!item || !item.checkIn) return null;
+            return { code: item.code, course: item.course, checkIn: item.checkIn, checkOut: item.checkOut, status: item.status === 'late' ? 'late' : 'present' };
         }
 
         // The class the student checked in to and has not checked out of yet.
         function openEntry() {
-            return todaysEntries().filter(function (entry) { return !entry.checkOut; })[0] || null;
-        }
-
-        function saveEntry(entry) {
-            var others = readSavedList(checkinsStorageKey, []).filter(function (saved) {
-                return saved && !(saved.date === entry.date && saved.code === entry.code);
-            });
-            saveList(checkinsStorageKey, others.concat([entry]));
+            for (var i = 0; i < todayClasses.length; i += 1) {
+                var entry = entryFor(todayClasses[i].code);
+                if (entry && !entry.checkOut) return entry;
+            }
+            return null;
         }
 
         function selectedClass() {
-            return todayClasses[classSelect.selectedIndex] || todayClasses[0];
+            return todayClasses[classSelect.selectedIndex] || todayClasses[0] || null;
         }
 
         // Open the page on the class that matters right now.
@@ -800,6 +754,12 @@
 
         function updateControls() {
             var item = selectedClass();
+            if (!item) {
+                checkInButton.disabled = true;
+                checkOutButton.disabled = true;
+                document.getElementById('scanHint').textContent = 'There are no classes on your timetable today.';
+                return;
+            }
             var entry = entryFor(item.code);
             var open = openEntry();
             var faceOff = facePending();
@@ -825,6 +785,7 @@
 
         function renderClassCard() {
             var item = selectedClass();
+            if (!item) return;
             var entry = entryFor(item.code);
             var now = minutesNow();
             var phase = classPhase(item, now);
@@ -982,21 +943,25 @@
                 '<div><strong>' + escapeHTML(title) + '</strong><p>' + escapeHTML(text) + '</p></div></div>';
         }
 
+        // The server decides present / late using ITS clock and the late cut-off in system settings.
         function recordCheckIn(item) {
-            var now = Date.now();
-            var late = minutesNow() - minutesOf(item.start) > lateAfterMinutes;
-            saveEntry({ date: localDateValue(), code: item.code, course: item.course, student: studentName, checkIn: now, checkOut: null, status: late ? 'late' : 'present' });
-            if (late) showResult('late', 'Checked in at ' + formatTime(now), item.course + ' started at ' + formatClock(item.start) + ', so this counts as a late arrival.');
-            else showResult('approved', 'Checked in at ' + formatTime(now), 'You’re marked present for ' + item.course + '. Have a great class!');
+            return api('check-in', { endpoint: todayApi, method: 'POST', body: { code: item.code } }).then(function (data) {
+                applyToday(data);
+                var entry = entryFor(item.code);
+                var when = entry ? formatTime(entry.checkIn) : '';
+                if (data.result && data.result.status === 'late') showResult('late', 'Checked in at ' + when, item.course + ' started at ' + formatClock(item.start) + ', so this counts as a late arrival.');
+                else showResult('approved', 'Checked in at ' + when, 'You’re marked present for ' + item.course + '. Have a great class!');
+            });
         }
 
         function recordCheckOut(item) {
-            var entry = entryFor(item.code);
-            var now = Date.now();
-            if (!entry) return;
-            entry.checkOut = now;
-            saveEntry(entry);
-            showResult('approved', 'Checked out at ' + formatTime(now), 'You were in ' + item.course + ' for ' + formatWait((now - entry.checkIn) / 60000) + '. See you next time!');
+            var before = entryFor(item.code);
+            return api('check-out', { endpoint: todayApi, method: 'POST', body: { code: item.code } }).then(function (data) {
+                applyToday(data);
+                var entry = entryFor(item.code);
+                var stayed = before && entry && entry.checkOut ? minutesOf(entry.checkOut) - minutesOf(before.checkIn) : 0;
+                showResult('approved', 'Checked out at ' + (entry && entry.checkOut ? formatTime(entry.checkOut) : ''), 'You were in ' + item.course + ' for ' + formatWait(stayed) + '. See you next time!');
+            });
         }
 
         function wait(milliseconds) {
@@ -1024,7 +989,7 @@
 
         function runScan(mode) {
             var item = selectedClass();
-            if (scanning) return;
+            if (scanning || !item) return;
             clearTimeout(resetTimer);
             scanning = true;
             scanResult.innerHTML = '';
@@ -1041,10 +1006,10 @@
                 scanBar.style.width = '85%';
                 return wait(1100);
             }).then(function () {
-                scanning = false;
                 scanBar.style.width = '100%';
-                if (mode === 'in') recordCheckIn(item);
-                else recordCheckOut(item);
+                return mode === 'in' ? recordCheckIn(item) : recordCheckOut(item);
+            }).then(function () {
+                scanning = false;
                 setViewState('verified', 'Verified · ' + studentName);
                 renderPage();
                 resetTimer = setTimeout(function () { finishScan(mode); }, 2600);
@@ -1054,16 +1019,25 @@
                     setViewState('failed', 'No face detected');
                     showResult('absent', 'We couldn’t see your face', 'Make sure your face is well lit and not covered, then try again.');
                     resetTimer = setTimeout(function () { setViewState('live', idleCaption()); }, 2200);
+                } else if (error && error.status) {
+                    // the server refused the check-in (class ended, already checked in, Face ID pending...)
+                    setViewState('failed', 'Attendance not recorded');
+                    showResult('absent', 'We couldn’t record that', error.message);
+                    resetTimer = setTimeout(function () { setViewState('live', idleCaption()); }, 2600);
+                    loadToday().then(renderPage).catch(function () {});
                 } else {
                     showCameraError(error);
                 }
             });
         }
 
-        classSelect.innerHTML = todayClasses.map(function (item) {
-            return '<option value="' + escapeHTML(item.code) + '">' + escapeHTML(item.code + ' · ' + item.course) + '</option>';
-        }).join('');
-        classSelect.selectedIndex = defaultClassIndex();
+        function fillClassSelect(keepCode) {
+            classSelect.innerHTML = todayClasses.map(function (item) {
+                return '<option value="' + escapeHTML(item.code) + '">' + escapeHTML(item.code + ' · ' + item.course) + '</option>';
+            }).join('');
+            var keep = keepCode ? todayClasses.findIndex(function (item) { return item.code === keepCode; }) : -1;
+            classSelect.selectedIndex = keep !== -1 ? keep : (todayClasses.length ? defaultClassIndex() : -1);
+        }
 
         classSelect.addEventListener('change', function () {
             scanResult.innerHTML = '';
@@ -1086,10 +1060,6 @@
             showCameraOff();
         });
 
-        // Check-ins and the face ID status can change in another tab (admin portal or a second copy of this page).
-        window.addEventListener('storage', function (event) {
-            if (event.key === null || event.key === checkinsStorageKey || event.key === rosterStorageKey) renderPage();
-        });
         // Never leave the camera running after the student leaves the page.
         window.addEventListener('pagehide', function () {
             clearTimeout(scanTimer);
@@ -1103,9 +1073,21 @@
             showCameraOff();
             renderPage();
         });
-        setInterval(renderPage, 30000);
+        // Attendance lives in the database: reload it every 30 seconds so class phases and check-ins stay correct.
+        function refreshToday() {
+            var keep = selectedClass() ? selectedClass().code : null;
+            return loadToday().then(function () {
+                if (!scanning) { fillClassSelect(keep); renderPage(); }
+            });
+        }
+        setInterval(function () { if (!document.hidden && !scanning) refreshToday().catch(function () {}); }, 30000);
 
         showCameraOff();
-        renderPage();
+        loadStudentApi().then(function () { return loadToday(); }).then(function () {
+            fillClassSelect(new URLSearchParams(window.location.search).get('course'));
+            renderPage();
+        }).catch(function (error) {
+            document.getElementById('scanHint').textContent = error.message || 'Could not load your classes.';
+        });
     }
 }());
