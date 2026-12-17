@@ -1,0 +1,3 @@
+ErrorDocument 403 /face-reco/html/error.php?code=403
+ErrorDocument 404 /face-reco/html/error.php?code=404
+ErrorDocument 500 /face-reco/html/error.php?code=500
